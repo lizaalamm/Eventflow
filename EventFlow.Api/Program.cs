@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using System.Security.Cryptography;
 using System.Security.Claims;
 using System.Text;
@@ -40,6 +40,18 @@ using (var s = app.Services.CreateScope())
             new Organization { Name = "National University of Sciences and Technology", EmailDomain = "nust.edu.pk", IsApproved = true, InviteCode = Code() },
             new Organization { Name = "Lahore University of Management Sciences", EmailDomain = "lums.edu.pk", IsApproved = true, InviteCode = Code() });
         db.SaveChanges();
+    }
+    // University admin for the demo university (see README credentials).
+    if (!db.Users.Any(u => u.Email == "admin@au.edu.pk"))
+    {
+        var org = db.Organizations.FirstOrDefault(o => o.EmailDomain == "au.edu.pk");
+        if (org is not null)
+        {
+            var admin = new User { OrgId = org.Id, Name = "Dr. Sana Ahmed", Email = "admin@au.edu.pk", Role = "Admin", Department = "Computer Science", Status = "Approved" };
+            admin.PasswordHash = hasher.HashPassword(admin, "Organizer123");
+            db.Add(admin);
+            db.SaveChanges();
+        }
     }
     // Demo data so a fresh database is instantly explorable.
     if (!db.Events.Any())
