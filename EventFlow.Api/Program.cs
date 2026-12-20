@@ -1,0 +1,418 @@
+using System.Data;
+using System.Security.Cryptography;
+using System.Security.Claims;
+using System.Text;
+using EventFlow;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
+
+var b = WebApplication.CreateBuilder(args);
+var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(b.Configuration["Jwt:Key"]!));
+var hasher = new PasswordHasher<User>();
+b.Services.AddDbContext<Db>(o => o.UseNpgsql(b.Configuration.GetConnectionString("Db")));
+b.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
+{
+    o.MapInboundClaims = false;
+    o.TokenValidationParameters = new() { IssuerSigningKey = key, ValidateIssuer = false, ValidateAudience = false, RoleClaimType = "role" };
+});
+b.Services.AddAuthorization();
+var app = b.Build();
+
+using (var s = app.Services.CreateScope())
+{
+    var db = s.ServiceProvider.GetRequiredService<Db>();
+    db.Database.Migrate();
+    if (!db.Users.Any(u => u.Role == "SuperAdmin"))
+    {
+        var u = new User { Name = "Super Admin", Email = app.Configuration["SuperAdmin:Email"]!, Role = "SuperAdmin" };
+        u.PasswordHash = hasher.HashPassword(u, app.Configuration["SuperAdmin:Password"]!);
+        db.Add(u); db.SaveChanges();
+    }
+}
+app.UseDefaultFiles();
+app.UseStaticFiles();
+app.UseAuthentication();
+app.UseAuthorization();
+// A suspended or unapproved university loses access at once
+app.Use(async (ctx, next) =>
+{
+    if (!ctx.User.IsInRole("SuperAdmin") && int.TryParse(ctx.User.FindFirstValue("org"), out var org))
+    {
+        var db = ctx.RequestServices.GetRequiredService<Db>();
+        if (!await db.Organizations.AnyAsync(o => o.Id == org && o.IsApproved))
+        {
+            ctx.Response.StatusCode = 403;
+            await ctx.Response.WriteAsJsonAsync(new { error = "Your university does not have access" });
+            return;
+        }
+    }
+    await next(ctx);
+});
+
+static int Me(ClaimsPrincipal p) => int.Parse(p.FindFirstValue("id")!);
+static int Org(ClaimsPrincipal p) => int.Parse(p.FindFirstValue("org")!);
+static IResult Bad(string m) => Results.BadRequest(new { error = m });
+static string NewCode() => Convert.ToHexString(RandomNumberGenerator.GetBytes(4));
+static void Notify(Db db, int user, string msg) => db.Add(new Notification { UserId = user, Message = msg });
+static Task<Event?> Open(Db db, int id, int org) => db.Events.FirstOrDefaultAsync(e => e.Id == id && e.OrgId == org && e.Status == "Published" && e.End > DateTime.Now);
+static async Task<IResult> NewEvent(Db db, int org, EventInput x, string status = "Approved", int createdBy = 0, string? dept = null, string? focal = null)
+{
+    if (x.End <= x.Start || x.Deadline > x.Start || x.Limit < 1) return Bad("Check dates and limit");
+    var e = new Event { OrgId = org };
+    db.Add(e).CurrentValues.SetValues(x);
+    e.Status = status; e.CreatedBy = createdBy;
+    if (dept != null) e.Department = dept;
+    if (focal != null) e.FocalPerson = focal;
+    await db.SaveChangesAsync();
+    return Results.Ok(e);
+}
+
+async Task<IResult> CreateUser(Db db, NewUser x, string role, int? org, string dept = "")
+{
+    var email = x.Email.Trim().ToLower();
+    if (x.Password.Length < 8) return Bad("Password needs 8 or more characters");
+    if (await db.Users.AnyAsync(u => u.Email == email)) return Bad("Email already used");
+    var u = new User { Name = x.Name, Email = email, Role = role, OrgId = org, Department = dept };
+    u.PasswordHash = hasher.HashPassword(u, x.Password);
+    db.Add(u); await db.SaveChangesAsync();
+    return Results.Ok(new { u.Id, u.Name, u.Email, u.Role });
+}
+
+// Accounts
+app.MapGet("/api/universities", (Db db) => db.Organizations.Where(o => o.IsApproved).OrderBy(o => o.Name).Select(o => new { o.Id, o.Name }).ToListAsync());
+app.MapPost("/api/auth/signup", async (Db db, StudentSignup x) =>
+{
+    var uni = await db.Organizations.FirstOrDefaultAsync(o => o.Id == x.UniversityId && o.IsApproved);
+    if (uni is null) return Bad("Choose your university");
+    var email = x.Email.Trim().ToLower();
+    var byDomain = uni.EmailDomain != "" && email.EndsWith("@" + uni.EmailDomain);
+    var byCode = uni.InviteCode != "" && string.Equals(x.InviteCode?.Trim(), uni.InviteCode, StringComparison.OrdinalIgnoreCase);
+    if (!byDomain && !byCode) return Bad("Use your university email or a valid invite code");
+    return await CreateUser(db, new NewUser(x.Name, x.Email, x.Password), "Student", uni.Id);
+});
+app.MapPost("/api/auth/register-university", async (Db db, UniversitySignup x) =>
+{
+    var uni = x.University.Trim();
+    if (uni == "" || await db.Organizations.AnyAsync(o => o.Name.ToLower() == uni.ToLower())) return Bad("University name is empty or already registered");
+    await using var tx = await db.Database.BeginTransactionAsync();
+    var o = new Organization { Name = uni, EmailDomain = x.EmailDomain.Trim().ToLower().TrimStart('@'), InviteCode = NewCode() };
+    db.Add(o); await db.SaveChangesAsync();
+    var result = await CreateUser(db, new NewUser(x.Name, x.Email, x.Password), "Admin", o.Id);
+    if (result is IStatusCodeHttpResult { StatusCode: 200 }) await tx.CommitAsync();
+    return result;
+});
+app.MapPost("/api/auth/login", async (Db db, Login x) =>
+{
+    var u = await db.Users.FirstOrDefaultAsync(u => u.Email == x.Email.Trim().ToLower());
+    if (u is null || hasher.VerifyHashedPassword(u, u.PasswordHash, x.Password) == PasswordVerificationResult.Failed) return Results.Unauthorized();
+    if (u.Role != "SuperAdmin" && !await db.Organizations.AnyAsync(o => o.Id == u.OrgId && o.IsApproved)) return Bad("Your university is waiting for super admin approval, or the account has no university");
+    var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+    {
+        Claims = new Dictionary<string, object> { ["id"] = u.Id.ToString(), ["role"] = u.Role, ["org"] = (u.OrgId ?? 0).ToString() },
+        Expires = DateTime.UtcNow.AddHours(8),
+        SigningCredentials = new(key, SecurityAlgorithms.HmacSha256)
+    });
+    return Results.Ok(new { token, u.Role, u.Name });
+});
+
+// Super admin: organizations, their admins, event approval
+var sup = app.MapGroup("/api/super").RequireAuthorization(p => p.RequireRole("SuperAdmin"));
+sup.MapPost("/organizations", async (Db db, Named x) => { var o = new Organization { Name = x.Name, IsApproved = true, InviteCode = NewCode() }; db.Add(o); await db.SaveChangesAsync(); return o; });
+sup.MapPost("/organizations/{orgId:int}/invite-code", async (Db db, int orgId) =>
+{
+    var code = NewCode();
+    return await db.Organizations.Where(o => o.Id == orgId).ExecuteUpdateAsync(s => s.SetProperty(o => o.InviteCode, code)) == 1 ? Results.Ok(new { code }) : Results.NotFound();
+});
+sup.MapPost("/organizations/{orgId:int}/admins", async (Db db, int orgId, NewUser x) =>
+    await db.Organizations.AnyAsync(o => o.Id == orgId) ? await CreateUser(db, x, "Admin", orgId) : Results.NotFound());
+sup.MapPost("/organizations/{orgId:int}/{action:regex(^(approve|suspend)$)}", async (Db db, int orgId, string action) =>
+{
+    var approved = action == "approve";
+    return await db.Organizations.Where(o => o.Id == orgId).ExecuteUpdateAsync(s => s.SetProperty(o => o.IsApproved, approved)) == 1 ? Results.Ok() : Results.NotFound();
+});
+sup.MapPost("/organizations/{orgId:int}/events", async (Db db, int orgId, EventInput x) =>
+    await db.Organizations.AnyAsync(o => o.Id == orgId) ? await NewEvent(db, orgId, x) : Results.NotFound());
+
+// Admin: events
+var admin = app.MapGroup("/api/admin").RequireAuthorization(p => p.RequireRole("Admin", "SuperAdmin", "Focal"));
+admin.MapGet("/events", (Db db, ClaimsPrincipal p) => { var org = Org(p); var all = p.IsInRole("SuperAdmin"); var me = Me(p); var focal = p.IsInRole("Focal"); return db.Events.Where(e => (all || e.OrgId == org) && (!focal || e.CreatedBy == me)).ToListAsync(); });
+admin.MapPost("/events", async (Db db, ClaimsPrincipal p, EventInput x) =>
+{
+    if (p.IsInRole("SuperAdmin")) return Bad("Add the event under a university");
+    if (!p.IsInRole("Focal")) return await NewEvent(db, Org(p), x);
+    var u = (await db.Users.FindAsync(Me(p)))!;
+    return await NewEvent(db, Org(p), x, "Draft", u.Id, u.Department, u.Name);
+});
+admin.MapPost("/focals", (Db db, ClaimsPrincipal p, FocalInput x) =>
+    CreateUser(db, new NewUser(x.Name, x.Email, x.Password), "Focal", Org(p), x.Department)).RequireAuthorization(p => p.RequireRole("Admin"));
+
+admin.MapGet("/university", (Db db, ClaimsPrincipal p) => { var org = Org(p); return db.Organizations.Where(o => o.Id == org).Select(o => new { o.Name, o.EmailDomain, o.InviteCode }).FirstOrDefaultAsync(); }).RequireAuthorization(p => p.RequireRole("Admin"));
+admin.MapPost("/university/invite-code", async (Db db, ClaimsPrincipal p) =>
+{
+    var org = Org(p); var code = NewCode();
+    await db.Organizations.Where(o => o.Id == org).ExecuteUpdateAsync(s => s.SetProperty(o => o.InviteCode, code));
+    return Results.Ok(new { code });
+}).RequireAuthorization(p => p.RequireRole("Admin"));
+
+// Every route below checks that the event belongs to the admin's organization
+var ev = admin.MapGroup("/events/{eventId:int}");
+ev.AddEndpointFilter(async (c, next) =>
+{
+    var id = int.Parse(c.HttpContext.Request.RouteValues["eventId"]!.ToString()!);
+    var org = Org(c.HttpContext.User);
+    var all = c.HttpContext.User.IsInRole("SuperAdmin");
+    var focal = c.HttpContext.User.IsInRole("Focal"); var me = Me(c.HttpContext.User);
+    var db = c.HttpContext.RequestServices.GetRequiredService<Db>();
+    return await db.Events.AnyAsync(e => e.Id == id && (all || e.OrgId == org) && (!focal || e.CreatedBy == me)) ? await next(c) : Results.NotFound();
+});
+ev.MapPut("", async (Db db, ClaimsPrincipal p, int eventId, EventInput x) =>
+{
+    if (x.End <= x.Start || x.Deadline > x.Start || x.Limit < 1) return Bad("Check dates and limit");
+    var e = (await db.Events.FindAsync(eventId))!;
+    var focal = p.IsInRole("Focal");
+    if (focal && e.Status is not ("Draft" or "Rejected")) return Bad("Only drafts and rejected events can be edited");
+    var (dept, person) = (e.Department, e.FocalPerson);
+    db.Entry(e).CurrentValues.SetValues(x);
+    if (focal) { e.Department = dept; e.FocalPerson = person; }
+    await db.SaveChangesAsync(); return Results.Ok(e);
+});
+ev.MapDelete("", async (Db db, int eventId) =>
+{
+    var e = (await db.Events.FindAsync(eventId))!;
+    if (e.Status is not ("Draft" or "Rejected")) return Bad("Cancel published events instead");
+    await db.Competitions.Where(c => c.EventId == eventId).ExecuteDeleteAsync();
+    await db.Resources.Where(r => r.EventId == eventId).ExecuteDeleteAsync();
+    await db.EventBudgets.Where(r => r.EventId == eventId).ExecuteDeleteAsync();
+    db.Remove(e); await db.SaveChangesAsync(); return Results.NoContent();
+}).RequireAuthorization(p => p.RequireRole("Admin", "SuperAdmin"));
+ev.MapPost("/submit", async (Db db, int eventId) =>
+{
+    var e = (await db.Events.FindAsync(eventId))!;
+    if (e.Status is not ("Draft" or "Rejected")) return Bad("Only drafts can be submitted");
+    e.Status = "Submitted"; e.Remarks = "";
+    await db.SaveChangesAsync(); return Results.Ok(e);
+});
+ev.MapPost("/review", async (Db db, int eventId, ReviewInput x) =>
+{
+    var e = (await db.Events.FindAsync(eventId))!;
+    if (e.Status != "Submitted") return Bad("Only submitted events can be reviewed");
+    if (!x.Approve && string.IsNullOrWhiteSpace(x.Remarks)) return Bad("Give a reason for rejection");
+    e.Status = x.Approve ? "Approved" : "Rejected"; e.Remarks = x.Approve ? "" : x.Remarks;
+    if (e.CreatedBy > 0) Notify(db, e.CreatedBy, $"{e.Title}: {e.Status}" + (x.Approve ? "" : $". {x.Remarks}"));
+    await db.SaveChangesAsync(); return Results.Ok(e);
+}).RequireAuthorization(p => p.RequireRole("Admin", "SuperAdmin"));
+ev.MapPost("/publish", async (Db db, int eventId) =>
+{
+    var e = (await db.Events.FindAsync(eventId))!;
+    if (!(e.Status == "Approved" || (e.Status == "Draft" && e.CreatedBy == 0))) return Bad("Approve the event before publishing");
+    e.Status = "Published"; await db.SaveChangesAsync(); return Results.Ok(e);
+}).RequireAuthorization(p => p.RequireRole("Admin", "SuperAdmin"));
+ev.MapPost("/cancel", async (Db db, int eventId) =>
+{
+    var e = (await db.Events.FindAsync(eventId))!;
+    e.Status = "Cancelled";
+    foreach (var r in await db.Registrations.Where(r => r.EventId == eventId && !r.Cancelled).ToListAsync()) Notify(db, r.UserId, $"{e.Title} was cancelled");
+    await db.SaveChangesAsync(); return Results.Ok(e);
+}).RequireAuthorization(p => p.RequireRole("Admin", "SuperAdmin"));
+
+// Competitions, teams, registrations
+ev.MapPost("/competitions", async (Db db, int eventId, CompetitionInput x) =>
+{
+    if (x.MinMembers < 1 || x.MaxMembers < x.MinMembers || x.FeePerPerson < 0) return Bad("Check team size and fee");
+    var c = new Competition { EventId = eventId };
+    db.Add(c).CurrentValues.SetValues(x);
+    await db.SaveChangesAsync(); return Results.Ok(c);
+});
+ev.MapGet("/teams", (Db db, int eventId) => db.Teams.Where(t => db.Competitions.Any(c => c.Id == t.CompetitionId && c.EventId == eventId)).ToListAsync());
+ev.MapPost("/teams/{id:int}/paid", async (Db db, int eventId, int id) =>
+    await db.Teams.Where(t => t.Id == id && db.Competitions.Any(c => c.Id == t.CompetitionId && c.EventId == eventId))
+        .ExecuteUpdateAsync(s => s.SetProperty(t => t.IsPaid, true)) == 1 ? Results.Ok() : Results.NotFound());
+ev.MapPost("/teams/{id:int}/reject-payment", async (Db db, int eventId, int id) =>
+{
+    var t = await db.Teams.FirstOrDefaultAsync(t => t.Id == id && !t.IsPaid && db.Competitions.Any(c => c.Id == t.CompetitionId && c.EventId == eventId));
+    if (t is null) return Results.NotFound();
+    t.PaymentRef = "";
+    Notify(db, t.LeaderId, $"Payment for team {t.Name} was not accepted. Send the correct reference.");
+    await db.SaveChangesAsync(); return Results.Ok();
+});
+ev.MapGet("/registrations", (Db db, int eventId) => (from r in db.Registrations join u in db.Users on r.UserId equals u.Id where r.EventId == eventId select new { u.Id, u.Name, u.Email, r.Cancelled }).ToListAsync());
+
+// Volunteers
+ev.MapGet("/applications", (Db db, int eventId) => db.VolunteerApplications.Where(a => a.EventId == eventId).ToListAsync());
+ev.MapPost("/applications/{id:int}/{decision:regex(^(approve|reject)$)}", async (Db db, int eventId, int id, string decision) =>
+{
+    var a = await db.VolunteerApplications.FirstOrDefaultAsync(a => a.Id == id && a.EventId == eventId);
+    if (a is null) return Results.NotFound();
+    if (a.Status != "Pending") return Bad("Already decided");
+    var e = (await db.Events.FindAsync(eventId))!;
+    if (decision == "approve" && await db.VolunteerApplications.CountAsync(v => v.EventId == eventId && v.Status == "Approved") >= e.VolunteersNeeded) return Bad("Volunteer places are full");
+    a.Status = decision == "approve" ? "Approved" : "Rejected";
+    Notify(db, a.UserId, $"Volunteer application for {e.Title}: {a.Status}");
+    await db.SaveChangesAsync(); return Results.Ok(a);
+});
+ev.MapPost("/applications/{id:int}/assignments", async (Db db, int eventId, int id, AssignmentInput x) =>
+{
+    var a = await db.VolunteerApplications.FirstOrDefaultAsync(a => a.Id == id && a.EventId == eventId && a.Status == "Approved");
+    if (a is null || !await db.Departments.AnyAsync(d => d.Id == x.DepartmentId)) return Bad("Need an approved volunteer and a valid department");
+    db.Add(new VolunteerAssignment { ApplicationId = id, DepartmentId = x.DepartmentId, Responsibility = x.Responsibility });
+    Notify(db, a.UserId, $"New duty: {x.Responsibility}");
+    await db.SaveChangesAsync(); return Results.Ok();
+});
+
+// Resources, budget, attendance, report
+ev.MapPost("/resources", async (Db db, int eventId, ResourceInput x) =>
+{
+    var r = new Resource { EventId = eventId }; db.Add(r).CurrentValues.SetValues(x);
+    await db.SaveChangesAsync(); return r;
+});
+ev.MapPut("/resources/{id:int}", async (Db db, int eventId, int id, ResourceInput x) =>
+{
+    var r = await db.Resources.FirstOrDefaultAsync(r => r.Id == id && r.EventId == eventId);
+    if (r is null) return Results.NotFound();
+    db.Entry(r).CurrentValues.SetValues(x); await db.SaveChangesAsync(); return Results.Ok(r);
+});
+ev.MapPost("/budget", async (Db db, int eventId, BudgetInput x) =>
+{
+    var r = new EventBudget { EventId = eventId }; db.Add(r).CurrentValues.SetValues(x);
+    await db.SaveChangesAsync(); return r;
+});
+ev.MapPost("/attendance/{userId:int}", async (Db db, int eventId, int userId) =>
+{
+    var allowed = await db.Registrations.AnyAsync(r => r.EventId == eventId && r.UserId == userId && !r.Cancelled)
+        || await db.VolunteerApplications.AnyAsync(a => a.EventId == eventId && a.UserId == userId && a.Status == "Approved")
+        || await db.TeamMembers.AnyAsync(m => m.UserId == userId && db.Competitions.Any(c => c.Id == m.CompetitionId && c.EventId == eventId));
+    if (!allowed) return Bad("User is not part of this event");
+    if (await db.Attendance.AnyAsync(a => a.EventId == eventId && a.UserId == userId)) return Bad("Already marked");
+    db.Add(new Attendance { EventId = eventId, UserId = userId, MarkedAt = DateTime.Now });
+    await db.SaveChangesAsync(); return Results.Ok();
+});
+ev.MapGet("/report", async (Db db, int eventId) =>
+{
+    var res = await db.Resources.Where(r => r.EventId == eventId).ToListAsync();
+    var bud = await db.EventBudgets.Where(r => r.EventId == eventId).ToListAsync();
+    return new
+    {
+        Registered = await db.Registrations.CountAsync(r => r.EventId == eventId && !r.Cancelled),
+        Attended = await db.Attendance.CountAsync(a => a.EventId == eventId),
+        ApprovedVolunteers = await db.VolunteerApplications.CountAsync(a => a.EventId == eventId && a.Status == "Approved"),
+        EstimatedCost = res.Sum(r => r.EstimatedCost) + bud.Sum(r => r.Estimated),
+        ActualCost = res.Sum(r => r.ActualCost) + bud.Sum(r => r.Actual),
+        Resources = res,
+        Assignments = await (from x in db.VolunteerAssignments join a in db.VolunteerApplications on x.ApplicationId equals a.Id where a.EventId == eventId select new { a.UserId, x.DepartmentId, x.Responsibility }).ToListAsync()
+    };
+});
+
+// Student and volunteer (used by the MAUI app)
+var me = app.MapGroup("/api").RequireAuthorization();
+me.MapGet("/events", (Db db, ClaimsPrincipal p) => { var org = Org(p); var all = p.IsInRole("SuperAdmin"); return db.Events.Where(e => e.Status == "Published" && e.End > DateTime.Now && (all || e.OrgId == org)).OrderBy(e => e.Start).ToListAsync(); });
+me.MapGet("/events/{id:int}/competitions", async (Db db, ClaimsPrincipal p, int id) => !p.IsInRole("SuperAdmin") && await Open(db, id, Org(p)) is null ? Results.NotFound() : Results.Ok(await db.Competitions.Where(c => c.EventId == id).ToListAsync()));
+me.MapGet("/departments", (Db db) => db.Departments.ToListAsync());
+
+var st = app.MapGroup("/api").RequireAuthorization(p => p.RequireRole("Student"));
+st.MapPost("/events/{id:int}/register", async (Db db, ClaimsPrincipal p, int id) =>
+{
+    await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+    var e = await Open(db, id, Org(p)); var uid = Me(p);
+    if (e is null || e.Deadline < DateTime.Now) return Bad("Registration is closed");
+    var r = await db.Registrations.FirstOrDefaultAsync(r => r.EventId == id && r.UserId == uid);
+    if (r is { Cancelled: false }) return Bad("Already registered");
+    if (await db.Registrations.CountAsync(r => r.EventId == id && !r.Cancelled) >= e.Limit) return Bad("Event is full");
+    if (r is null) db.Add(new Registration { EventId = id, UserId = uid }); else r.Cancelled = false;
+    Notify(db, uid, $"Registered for {e.Title}");
+    await db.SaveChangesAsync(); await tx.CommitAsync(); return Results.Ok();
+});
+st.MapDelete("/events/{id:int}/register", async (Db db, ClaimsPrincipal p, int id) =>
+{
+    var uid = Me(p); var e = await Open(db, id, Org(p));
+    if (e is null || e.Deadline < DateTime.Now) return Bad("Cancellation is closed");
+    await db.Registrations.Where(r => r.EventId == id && r.UserId == uid).ExecuteUpdateAsync(s => s.SetProperty(r => r.Cancelled, true));
+    return Results.NoContent();
+});
+st.MapPost("/competitions/{id:int}/teams", async (Db db, ClaimsPrincipal p, int id, TeamInput x) =>
+{
+    var c = await db.Competitions.FindAsync(id);
+    var e = c is null ? null : await Open(db, c.EventId, Org(p));
+    if (c is null || e is null || e.Deadline < DateTime.Now) return Bad("Registration is closed");
+    var uid = Me(p); var org = Org(p);
+    var emails = x.MemberEmails.Select(m => m.Trim().ToLower()).Distinct().ToList();
+    var found = await db.Users.Where(u => emails.Contains(u.Email) && u.Role == "Student" && u.OrgId == org).Select(u => u.Id).ToListAsync();
+    if (found.Count != emails.Count) return Bad("Every member needs a student account at your university");
+    var ids = found.Append(uid).Distinct().ToList();
+    if (ids.Count < c.MinMembers || ids.Count > c.MaxMembers) return Bad($"Team size must be {c.MinMembers} to {c.MaxMembers}");
+    if (await db.TeamMembers.AnyAsync(m => m.CompetitionId == id && ids.Contains(m.UserId))) return Bad("A member is already in a team");
+    await using var tx = await db.Database.BeginTransactionAsync();
+    var t = new Team { CompetitionId = id, LeaderId = uid, Name = x.Name, Fee = c.FeePerPerson * ids.Count };
+    db.Add(t); await db.SaveChangesAsync();
+    foreach (var m in ids) { db.Add(new TeamMember { TeamId = t.Id, CompetitionId = id, UserId = m }); Notify(db, m, $"Added to team {t.Name} for {c.Title}"); }
+    await db.SaveChangesAsync(); await tx.CommitAsync(); return Results.Ok(t);
+});
+st.MapPost("/teams/{id:int}/payment", async (Db db, ClaimsPrincipal p, int id, PaymentInput x) =>
+{
+    var uid = Me(p);
+    var t = await db.Teams.FirstOrDefaultAsync(t => t.Id == id && t.LeaderId == uid);
+    if (t is null) return Results.NotFound();
+    if (t.IsPaid) return Bad("Already paid");
+    if (string.IsNullOrWhiteSpace(x.Reference)) return Bad("Enter your payment reference");
+    t.PaymentRef = x.Reference.Trim();
+    await db.SaveChangesAsync(); return Results.Ok();
+});
+st.MapPost("/events/{id:int}/volunteer", async (Db db, ClaimsPrincipal p, int id, VolunteerInput x) =>
+{
+    var uid = Me(p);
+    if (await Open(db, id, Org(p)) is null || !await db.Departments.AnyAsync(d => d.Id == x.DepartmentId)) return Bad("Invalid event or department");
+    if (await db.VolunteerApplications.AnyAsync(a => a.EventId == id && a.UserId == uid)) return Bad("Already applied");
+    db.Add(new VolunteerApplication { EventId = id, UserId = uid, DepartmentId = x.DepartmentId });
+    await db.SaveChangesAsync(); return Results.Ok();
+});
+st.MapGet("/me", async (Db db, ClaimsPrincipal p) =>
+{
+    var uid = Me(p);
+    return new
+    {
+        UserId = uid,
+        Teams = await (from m in db.TeamMembers
+                       join t in db.Teams on m.TeamId equals t.Id
+                       join c in db.Competitions on t.CompetitionId equals c.Id
+                       where m.UserId == uid
+                       select new { t.Id, t.Name, c.EventId, t.Fee, t.IsPaid, t.PaymentRef, IsLeader = t.LeaderId == uid }).ToListAsync(),
+        Registrations = await db.Registrations.Where(r => r.UserId == uid).ToListAsync(),
+        Applications = await db.VolunteerApplications.Where(a => a.UserId == uid).ToListAsync(),
+        Duties = await (from x in db.VolunteerAssignments join a in db.VolunteerApplications on x.ApplicationId equals a.Id where a.UserId == uid select new { a.EventId, x.DepartmentId, x.Responsibility }).ToListAsync(),
+        Attendance = await db.Attendance.Where(a => a.UserId == uid).ToListAsync(),
+        Notifications = await db.Notifications.Where(n => n.UserId == uid).OrderByDescending(n => n.CreatedAt).ToListAsync()
+    };
+});
+sup.MapGet("/organizations", (Db db) => db.Organizations.ToListAsync());
+ev.MapGet("/details", async (Db db, int eventId) =>
+{
+    var ids = await db.Registrations.Where(r => r.EventId == eventId && !r.Cancelled).Select(r => r.UserId)
+        .Union(db.VolunteerApplications.Where(a => a.EventId == eventId).Select(a => a.UserId))
+        .Union(db.TeamMembers.Where(m => db.Competitions.Any(c => c.Id == m.CompetitionId && c.EventId == eventId)).Select(m => m.UserId)).ToListAsync();
+    return new
+    {
+        People = await db.Users.Where(u => ids.Contains(u.Id)).Select(u => new { u.Id, u.Name, u.Email }).ToListAsync(),
+        Competitions = await db.Competitions.Where(c => c.EventId == eventId).ToListAsync(),
+        Budget = await db.EventBudgets.Where(x => x.EventId == eventId).ToListAsync(),
+        Present = await db.Attendance.Where(a => a.EventId == eventId).Select(a => a.UserId).ToListAsync()
+    };
+});
+app.Run();
+
+record StudentSignup(string Name, string Email, string Password, int UniversityId, string? InviteCode);
+record UniversitySignup(string University, string Name, string Email, string Password, string EmailDomain);
+record PaymentInput(string Reference);
+record FocalInput(string Name, string Email, string Password, string Department);
+record ReviewInput(bool Approve, string Remarks);
+record NewUser(string Name, string Email, string Password);
+record Login(string Email, string Password);
+record Named(string Name);
+record EventInput(string Title, string Department, string FocalPerson, string Description, string Venue, DateTime Start, DateTime End, DateTime Deadline, int Limit, int VolunteersNeeded);
+record CompetitionInput(string Title, int MinMembers, int MaxMembers, decimal FeePerPerson, DateTime Date, int DurationMinutes);
+record TeamInput(string Name, List<string> MemberEmails);
+record VolunteerInput(int DepartmentId);
+record AssignmentInput(int DepartmentId, string Responsibility);
+record ResourceInput(string Name, int Quantity, decimal EstimatedCost, decimal ActualCost, bool IsAvailable);
+record BudgetInput(string Item, decimal Estimated, decimal Actual);
