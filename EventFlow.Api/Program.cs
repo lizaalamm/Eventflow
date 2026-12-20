@@ -1,4 +1,4 @@
-using System.Data;
+﻿using System.Data;
 using System.Security.Cryptography;
 using System.Security.Claims;
 using System.Text;
@@ -47,9 +47,9 @@ using (var s = app.Services.CreateScope())
         var org = db.Organizations.FirstOrDefault(o => o.EmailDomain == "au.edu.pk");
         if (org is not null)
         {
-            var admin = new User { OrgId = org.Id, Name = "Dr. Sana Ahmed", Email = "admin@au.edu.pk", Role = "Admin", Department = "Computer Science", Status = "Approved" };
-            admin.PasswordHash = hasher.HashPassword(admin, "Organizer123");
-            db.Add(admin);
+            var demoAdmin = new User { OrgId = org.Id, Name = "Dr. Sana Ahmed", Email = "admin@au.edu.pk", Role = "Admin", Department = "Computer Science", Status = "Approved" };
+            demoAdmin.PasswordHash = hasher.HashPassword(demoAdmin, "Organizer123");
+            db.Add(demoAdmin);
             db.SaveChanges();
         }
     }
@@ -163,10 +163,11 @@ app.MapPost("/api/auth/signup", async (Db db, StudentSignup x) =>
     if (!byDomain && !byCode) return Bad("Use your university email or a valid invite code");
     if (string.IsNullOrWhiteSpace(x.Name)) return Bad("Enter your full name");
     if (string.IsNullOrWhiteSpace(x.RegNo)) return Bad("Enter your registration number");
-    if ((x.Password ?? "").Length < 8) return Bad("Password needs 8 or more characters");
+    var password = x.Password ?? "";
+    if (password.Length < 8) return Bad("Password needs 8 or more characters");
     if (await db.Users.AnyAsync(u => u.Email == email)) return Bad("Email already used");
     var u = new User { Name = x.Name.Trim(), Email = email, Role = "Student", OrgId = uni.Id, Department = x.Department ?? "", RegNo = x.RegNo.Trim(), Program = x.Program ?? "", Status = "Pending", CreatedAt = DateTime.Now };
-    u.PasswordHash = hasher.HashPassword(u, x.Password);
+    u.PasswordHash = hasher.HashPassword(u, password);
     db.Add(u); await db.SaveChangesAsync();
     Notify(db, u.Id, $"Your registration request was sent to {uni.Name}.");
     await db.SaveChangesAsync();
@@ -266,9 +267,10 @@ admin.MapPost("/requests/{id:int}/{action:regex(^(approve|reject)$)}", async (Db
     if (u is null) return Results.NotFound();
     if (u.Status == "Approved") return Bad("This request was already approved");
     var approve = action == "approve";
-    if (!approve && string.IsNullOrWhiteSpace(x?.Reason)) return Bad("Give a reason for rejection");
+    var reason = x?.Reason?.Trim() ?? "";
+    if (!approve && reason == "") return Bad("Give a reason for rejection");
     u.Status = approve ? "Approved" : "Rejected";
-    u.RejectReason = approve ? "" : x!.Reason.Trim();
+    u.RejectReason = approve ? "" : reason;
     Notify(db, u.Id, approve ? "Your account was approved. You can now open EventFlow." : $"Your account request was declined. {u.RejectReason}");
     await db.SaveChangesAsync();
     return Results.Ok(new { u.Id, u.Status });
