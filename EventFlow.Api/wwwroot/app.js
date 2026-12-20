@@ -954,7 +954,7 @@ async function studentProfile() {
 }
 
 /* =============================================================== ADMIN */
-const adminTabs = role => role === 'SuperAdmin'
+const adminTabs = role => role === 'super'
   ? [
       { id: 'overview', label: 'Dashboard', icon: 'chart' },
       { id: 'requests', label: 'Access Requests', icon: 'shield' },
@@ -980,11 +980,11 @@ function adminShell(role, active, body) {
     <div class="topbar"><div class="topbar-in">
       <div class="brand" onclick="go('overview')">
         <div class="brand-mark">E</div>
-        <div>EventFlow<div class="brand-sub">${role === 'SuperAdmin' ? 'Platform console' : esc(S.university || 'Administration')}</div></div>
+        <div>EventFlow<div class="brand-sub">${role === 'super' ? 'Platform console' : esc(S.university || 'Administration')}</div></div>
       </div>
       <nav>${tabs.map(t => `<button class="${t.id === active ? 'on' : ''}" onclick="go('${t.id}')">${t.label}${t.id === 'requests' && _pendingCount ? ` · ${_pendingCount}` : ''}</button>`).join('')}</nav>
       <div class="spacer"></div>
-      <div class="who"><span class="pill neutral">${role === 'SuperAdmin' ? 'Super admin' : role === 'Focal' ? 'Focal person' : 'University admin'}</span>
+      <div class="who"><span class="pill neutral">${S.role === 'SuperAdmin' ? 'Super admin' : S.role === 'Focal' ? 'Focal person' : 'University admin'}</span>
         <div class="avatar">${esc(initials(S.name))}</div></div>
     </div></div>
     <main>${body}</main>
