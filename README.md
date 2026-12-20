@@ -1,3 +1,4 @@
+
 # EventFlow API
 
 Needs the .NET 10 SDK and SQL Server LocalDB (comes with Visual Studio).
@@ -17,3 +18,6 @@ Change the JWT key and password before sharing or deploying.
 5. Super admin: POST /api/super/events/1/approve
 6. Organizer: POST /api/admin/events/1/publish
 7. Student: POST /api/auth/signup, login, POST /api/events/1/register
+=======
+# Eventflow
+full stack project
