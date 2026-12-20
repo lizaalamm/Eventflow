@@ -1,4 +1,4 @@
-using Microsoft.Maui.Controls.Shapes;
+﻿using Microsoft.Maui.Controls.Shapes;
 
 namespace EventFlow.Mobile;
 
@@ -39,6 +39,7 @@ public class LoginPage : ContentPage
         Title = "EventFlow";
         BackgroundColor = Theme.Paper;
         var name = Theme.Input("Full name (new accounts only)");
+        var regNo = Theme.Input("Registration number (new accounts only)");
         var email = Theme.Input("University email");
         email.Keyboard = Keyboard.Email;
         var password = Theme.Input("Password (8 or more characters)", true);
@@ -61,13 +62,14 @@ public class LoginPage : ContentPage
                 Padding = 24, Spacing = 12, MaximumWidthRequest = 420,
                 Children =
                 {
-                    Theme.Text("Campus events, one tap to join", 26, true), name, university, invite, email, password,
+                    Theme.Text("Campus events, one tap to join", 26, true), name, regNo, university, invite, email, password,
                     Theme.Action("Log in", LogIn),
                     Theme.Action("Create account", async () =>
                     {
                         if (string.IsNullOrWhiteSpace(name.Text) || string.IsNullOrWhiteSpace(email.Text)) throw new Exception("Enter your name and email.");
+                        if (string.IsNullOrWhiteSpace(regNo.Text)) throw new Exception("Enter your registration number.");
                         if (university.SelectedItem is not Uni uni) throw new Exception("Choose your university.");
-                        await Api.SignUp(name.Text, email.Text, password.Text ?? "", uni.Id, invite.Text ?? "");
+                        await Api.SignUp(name.Text, email.Text, password.Text ?? "", uni.Id, invite.Text ?? "", regNo.Text);
                         await LogIn();
                     })
                 }

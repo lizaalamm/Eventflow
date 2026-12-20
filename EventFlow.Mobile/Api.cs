@@ -1,4 +1,4 @@
-using System.Net.Http.Headers;
+﻿using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 
@@ -8,7 +8,6 @@ public record EventItem(int Id, string Title, string Department, string FocalPer
 public record Reg(int EventId, bool Cancelled);
 public record Me(List<Reg> Registrations);
 public record Uni(int Id, string Name);
-public record Session(string Token, string Role, string Name);
 
 public static partial class Api
 {
@@ -19,15 +18,26 @@ public static partial class Api
     };
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public static async Task SignUp(string name, string email, string password, int universityId, string inviteCode) =>
-        await Check(await Http.PostAsJsonAsync("auth/signup", new { name, email, password, universityId, inviteCode }));
+    public static async Task SignUp(string name, string email, string password, int universityId, string inviteCode, string regNo, string department = "", string program = "") =>
+        await Check(await Http.PostAsJsonAsync("auth/signup", new { name, email, password, universityId, inviteCode, regNo, department, program }));
 
     public static async Task Login(string email, string password)
     {
         var res = await Check(await Http.PostAsJsonAsync("auth/login", new { email, password }));
-        var s = (await res.Content.ReadFromJsonAsync<Session>(Json))!;
-        Role = s.Role;
-        Http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", s.Token);
+        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+        var root = doc.RootElement;
+        var status = root.TryGetProperty("status", out var st) ? st.GetString() : null;
+        // No token yet: the account is still waiting for university admin approval.
+        if (status == "Pending") throw new Exception("Your account is waiting for university admin approval.");
+        if (status == "Rejected")
+        {
+            var reason = root.TryGetProperty("reason", out var rs) ? rs.GetString() : "";
+            throw new Exception(string.IsNullOrWhiteSpace(reason)
+                ? "Your account request was declined by your university admin."
+                : "Your account request was declined. " + reason);
+        }
+        Role = root.GetProperty("role").GetString() ?? "";
+        Http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", root.GetProperty("token").GetString());
     }
 
     public static async Task<List<Uni>> Universities() => (await Http.GetFromJsonAsync<List<Uni>>("universities", Json))!;
