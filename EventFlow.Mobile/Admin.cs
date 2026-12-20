@@ -1,4 +1,4 @@
-using System.Net.Http.Json;
+﻿using System.Net.Http.Json;
 
 namespace EventFlow.Mobile;
 
@@ -41,6 +41,11 @@ public class UniversitiesPage : ContentPage
                 {
                     await Api.Act($"super/organizations/{o.Id}/{(o.IsApproved ? "suspend" : "approve")}");
                     OnAppearing();
+                }));
+                body.Add(Theme.Action("Allot admin credentials", async () =>
+                {
+                    var a = await Api.AllotAdmin(o.Id);
+                    await DisplayAlertAsync("Admin credentials", $"Email: {a.Email}\nPassword: {a.Password}\n\nSave these now - shown only once.", "OK");
                 }));
             }
         });

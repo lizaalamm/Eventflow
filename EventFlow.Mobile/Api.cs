@@ -40,6 +40,14 @@ public static partial class Api
         Http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", root.GetProperty("token").GetString());
     }
 
+    public record Allot(string Email, string Password);
+
+    public static async Task<Allot> AllotAdmin(int orgId)
+    {
+        var res = await Check(await Http.PostAsJsonAsync($"super/organizations/{orgId}/admins", new { }));
+        return (await res.Content.ReadFromJsonAsync<Allot>(Json))!;
+    }
+
     public static async Task<List<Uni>> Universities() => (await Http.GetFromJsonAsync<List<Uni>>("universities", Json))!;
     public static void Logout() => Http.DefaultRequestHeaders.Authorization = null;
     public static async Task<List<EventItem>> Events() => (await Http.GetFromJsonAsync<List<EventItem>>("events", Json))!;

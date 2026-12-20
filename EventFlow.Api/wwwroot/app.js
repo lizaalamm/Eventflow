@@ -73,6 +73,9 @@ const CATS = [
   { name: 'Conferences', icon: '🏛' }
 ];
 
+const DEPARTMENTS = ['Computer Science', 'Electrical Engineering', 'Mechanical Engineering', 'Business Administration', 'Mathematics', 'Physics', 'Media Studies', 'Law'];
+const PROGRAMS = ['BS', 'BBA', 'BSc', 'BEd', 'MS', 'MBA', 'MPhil', 'PhD'];
+
 const GRADIENTS = [
   'linear-gradient(135deg,#172554,#2b3f8f 55%,#4568DC)',
   'linear-gradient(135deg,#1e3a8a,#4568DC 60%,#7c8ff0)',
@@ -229,6 +232,7 @@ function renderLogin() {
       <div class="small mt-s"><b>Super admin</b> · super@eventflow.local · ChangeMe123!</div>
       <div class="small"><b>University admin</b> · admin@au.edu.pk · Organizer123</div>
       <div class="small"><b>Student</b> · sign up with any @au.edu.pk address</div>
+      <div class="small muted mt-s">Or log in as the super admin to create a university — its admin credentials are allotted to you.</div>
     </div>`);
 
   const err = $('#err');
@@ -358,12 +362,12 @@ function renderSignupStep2() {
       <div class="field"><label>Department</label>
         <select class="input" id="department">
           <option value="">Select department</option>
-          ${['Computer Science', 'Electrical Engineering', 'Mechanical Engineering', 'Business Administration', 'Mathematics', 'Physics', 'Media Studies', 'Law'].map(x => `<option ${d.department === x ? 'selected' : ''}>${x}</option>`).join('')}
+          ${DEPARTMENTS.map(x => `<option ${d.department === x ? 'selected' : ''}>${x}</option>`).join('')}
         </select></div>
       <div class="field"><label>Degree program</label>
         <select class="input" id="program">
           <option value="">Select program</option>
-          ${['BS', 'BBA', 'BSc', 'BEd', 'MS', 'MBA', 'MPhil', 'PhD'].map(x => `<option ${d.program === x ? 'selected' : ''}>${x}</option>`).join('')}
+          ${PROGRAMS.map(x => `<option ${d.program === x ? 'selected' : ''}>${x}</option>`).join('')}
         </select></div>
     </div>
 
@@ -1247,8 +1251,13 @@ async function adminStudents(kind) {
   const students = await api('admin/students');
 
   app.innerHTML = adminShell(kind, 'students', `
-    <h1>Students</h1>
-    <p class="muted">${students.length} student account${students.length === 1 ? '' : 's'} at ${esc(S.university || 'your university')}.</p>
+    <div class="between">
+      <div>
+        <h1>Students</h1>
+        <p class="muted">${students.length} student account${students.length === 1 ? '' : 's'} at ${esc(S.university || 'your university')}.</p>
+      </div>
+      <button class="btn btn-primary" onclick="enrollStudent()">${ic('plus', 16)} Enroll student</button>
+    </div>
     ${students.length ? `
     <div class="card tight mt" style="padding:6px 8px;overflow-x:auto">
       <table class="table">
@@ -1296,6 +1305,7 @@ async function adminUniversities() {
             <div><div class="k">Invite code</div><div class="v">${esc(o.inviteCode || '—')}</div></div>
           </div>
           <div class="btn-row mt-s">
+            <button class="btn btn-soft btn-sm" onclick="allotAdmin(${o.id})">Allot admin</button>
             <button class="btn btn-ghost btn-sm" onclick="orgAct(${o.id},'invite-code')">New invite code</button>
             <button class="btn ${o.isApproved ? 'btn-danger' : 'btn-success'} btn-sm" onclick="orgAct(${o.id},'${o.isApproved ? 'suspend' : 'approve'}')">
               ${o.isApproved ? 'Suspend' : 'Approve'}</button>
@@ -1313,14 +1323,71 @@ window.addUniversity = () => modal({
   body: `
     <div class="field"><label>University name</label><input class="input" id="uname" placeholder="Comsats University Islamabad"></div>
     <div class="field"><label>Student email domain</label><input class="input" id="udomain" placeholder="ciit.edu.pk">
-      <span class="hint">Students must sign up with an address ending in this domain.</span></div>`,
-  confirmText: 'Add university',
+      <span class="hint">Students must sign up with an address ending in this domain. Admin credentials are allotted on the next screen.</span></div>`,
+  confirmText: 'Create & allot admin',
   onConfirm: async () => {
     const name = $('#uname').value.trim(), domain = $('#udomain').value.trim().toLowerCase();
     if (!name) throw new Error('Enter a university name.');
-    await api('super/organizations', { name, emailDomain: domain });
-    toast('University added.');
+    const r = await api('super/organizations', { name, emailDomain: domain });
     render();
+    setTimeout(() => credsModal('University created — admin credentials allotted', r.admin.email, r.admin.password), 0);
+  }
+});
+
+// Shows allotted credentials once, with copy buttons.
+function credsModal(title, email, password) {
+  modal({
+    title,
+    body: `
+      <div class="err" style="background:var(--amber-bg);color:var(--amber)">Save these now — they are shown only once.</div>
+      <div class="card tight" style="background:var(--lavender);border-color:#c7d2fe">
+        <div class="tiny muted" style="text-transform:uppercase;letter-spacing:.06em">Email</div>
+        <div class="between"><b style="word-break:break-all">${esc(email)}</b>
+          <button class="btn btn-soft btn-sm" data-copy="${esc(email)}">Copy</button></div>
+        <div class="tiny muted mt-s" style="text-transform:uppercase;letter-spacing:.06em">Password</div>
+        <div class="between"><b style="font-family:monospace;letter-spacing:.05em">${esc(password)}</b>
+          <button class="btn btn-soft btn-sm" data-copy="${esc(password)}">Copy</button></div>
+      </div>
+      <p class="small muted mt-s">The university admin logs in with these, then approves access requests and enrolls students.</p>`,
+    confirmText: 'Done',
+    onConfirm: async () => {}
+  });
+  document.querySelectorAll('#modal-root [data-copy]').forEach(b => {
+    b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Copied')).catch(() => {});
+  });
+}
+
+window.allotAdmin = async id => {
+  try {
+    const r = await api(`super/organizations/${id}/admins`, {});
+    credsModal('Admin credentials allotted', r.email, r.password);
+  } catch (e) { toast(e.message, true); }
+};
+
+window.enrollStudent = () => modal({
+  title: 'Enroll student',
+  body: `
+    <div class="field"><label>Full name</label><input class="input" id="e-name" placeholder="Ali Raza"></div>
+    <div class="field"><label>University email</label><input class="input" id="e-email" type="email" placeholder="ali@au.edu.pk"></div>
+    <div class="field"><label>Registration number</label><input class="input" id="e-reg" placeholder="2023-FAIET-0142"></div>
+    <div class="form-row">
+      <div class="field"><label>Department</label>
+        <select class="input" id="e-dept"><option value="">Select</option>${DEPARTMENTS.map(x => `<option>${x}</option>`).join('')}</select></div>
+      <div class="field"><label>Degree program</label>
+        <select class="input" id="e-prog"><option value="">Select</option>${PROGRAMS.map(x => `<option>${x}</option>`).join('')}</select></div>
+    </div>
+    <div class="field"><label>Password (optional)</label>
+      <input class="input" id="e-pass" type="password" placeholder="Leave blank to generate one">
+      <span class="hint">The student is enrolled as <b>Approved</b> — no approval wait. Credentials are shown after enrolling.</span></div>`,
+  confirmText: 'Enroll student',
+  onConfirm: async () => {
+    const g = id => document.getElementById(id);
+    const r = await api('admin/students', {
+      name: g('e-name').value.trim(), email: g('e-email').value.trim(), regNo: g('e-reg').value.trim(),
+      department: g('e-dept').value, program: g('e-prog').value, password: g('e-pass').value || undefined
+    });
+    render();
+    setTimeout(() => credsModal('Student enrolled', r.email, r.password), 0);
   }
 });
 
