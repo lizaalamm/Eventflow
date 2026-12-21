@@ -73,6 +73,9 @@ const CATS = [
   { name: 'Conferences', icon: '🏛' }
 ];
 
+const DEPARTMENTS = ['Computer Science', 'Electrical Engineering', 'Mechanical Engineering', 'Business Administration', 'Mathematics', 'Physics', 'Media Studies', 'Law'];
+const PROGRAMS = ['BS', 'BBA', 'BSc', 'BEd', 'MS', 'MBA', 'MPhil', 'PhD'];
+
 const GRADIENTS = [
   'linear-gradient(135deg,#172554,#2b3f8f 55%,#4568DC)',
   'linear-gradient(135deg,#1e3a8a,#4568DC 60%,#7c8ff0)',
@@ -102,7 +105,8 @@ const ICONS = {
   shield: '<path d="M12 3 4 6v6c0 5 3.4 8.3 8 9 4.6-.7 8-4 8-9V6z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
-  bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>'
+  bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  trophy: '<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 3M17 6h3a3 3 0 0 1-3 3"/><path d="M12 14v3M9 20h6"/>'
 };
 const ic = (name, size = 18) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
@@ -164,16 +168,87 @@ window.addEventListener('hashchange', () => {
 
 /* ---------------------------------------------------------------- render */
 async function render() {
-  // 1. Pending student (no token) — dedicated screen
-  if (S.pendingEmail && !S.token) return renderPending();
+  try {
+    // 1. Pending student (no token) — dedicated screen
+    if (S.pendingEmail && !S.token) return renderPending();
 
-  // 2. Not logged in
-  if (!S.token) return S.route === 'signup' ? renderSignup() : renderLogin();
+    // 2. Not logged in
+    if (!S.token) {
+      if (S.route === 'signup') return renderSignup();
+      if (S.route === 'register-uni') return renderRegisterUni();
+      return renderLogin();
+    }
 
-  // 3. Logged in
-  if (S.role === 'SuperAdmin') return renderAdmin('super');
-  if (S.role === 'Admin' || S.role === 'Focal') return renderAdmin('admin');
-  return renderStudent();
+    // 3. Logged in
+    if (S.role === 'SuperAdmin') return renderAdmin('super');
+    if (S.role === 'Admin' || S.role === 'Focal') return renderAdmin('admin');
+    return renderStudent();
+  } catch (e) {
+    // Nothing fails silently any more — the user always sees what broke.
+    console.error('Render failed:', e);
+    app.innerHTML = `<div class="narrow"><div class="empty" style="margin-top:70px">
+      <div class="ic">⚠</div>
+      <h3>Something went wrong</h3>
+      <p class="small">${esc(e.message || 'Unexpected error')}</p>
+      <div class="btn-row" style="justify-content:center;margin-top:16px">
+        <button class="btn btn-primary" onclick="render()">Try again</button>
+        <button class="btn btn-ghost" onclick="logout()">Log out</button>
+      </div></div></div>`;
+  }
+}
+
+/* ================================================== REGISTER UNIVERSITY */
+async function renderRegisterUni() {
+  const authPane = `
+    <div class="auth-head">
+      <div class="brand">
+        <span class="logo"><span class="mark">E</span><span class="word">Event<span>Flow</span></span></span>
+      </div>
+      <div>
+        <h1>Register your university</h1>
+        <p class="muted">Your campus. Your students. Your events.</p>
+      </div>
+    </div>
+    <div id="err"></div>
+    <div class="field"><label>University name</label>
+      <input class="input" id="ru-name" placeholder="Beacon Light University" autocomplete="organization"></div>
+    <div class="field"><label>Your name</label>
+      <input class="input" id="ru-admin" placeholder="Dr. Ayesha Khan" autocomplete="name"></div>
+    <div class="field"><label>Your official email</label>
+      <input class="input" id="ru-email" type="email" placeholder="registrar@beaconlight.edu" autocomplete="email"></div>
+    <div class="field"><label>University email domain</label>
+      <input class="input" id="ru-domain" placeholder="beaconlight.edu"></div>
+    <div class="field"><label>Choose a password</label>
+      <input class="input" id="ru-pass" type="password" placeholder="Minimum 8 characters" autocomplete="new-password"></div>
+    <button class="btn btn-primary btn-block" id="ru-go">Submit registration request</button>
+    <p class="small muted mt" style="text-align:center">
+      The super admin reviews your request. Once approved, you log in with your email and this password and start enrolling students.
+    </p>
+    <p class="small muted mt" style="text-align:center">Already have an account?
+      <button class="link" onclick="location.hash='login';render()">Login</button></p>`;
+  app.innerHTML = authShell(1, authPane);
+  $('#ru-go').onclick = async () => {
+    const g = id => $('#' + id).value.trim();
+    const err = $('#err'); const btn = $('#ru-go');
+    const name = g('ru-name'), adminName = g('ru-admin');
+    const email = g('ru-email').toLowerCase(), domain = g('ru-domain').toLowerCase().replace(/^@/, '');
+    const password = $('#ru-pass').value;
+    if (!name || !adminName || !email || !domain || password.length < 8)
+      { err.innerHTML = '<div class="err">⚠ Fill every field — password needs at least 8 characters.</div>'; return; }
+    btn.disabled = true; btn.textContent = 'Submitting…';
+    try {
+      const r = await api('auth/register-university', { name, adminName, email, emailDomain: domain, password });
+      modal({
+        title: 'Request submitted',
+        body: `<p>${esc(r.message)}</p>`,
+        confirmText: 'Back to login',
+        onConfirm: async () => { location.hash = 'login'; await render(); }
+      });
+    } catch (e) {
+      err.innerHTML = `<div class="err">⚠ ${esc(e.message)}</div>`;
+      btn.disabled = false; btn.textContent = 'Submit registration request';
+    }
+  };
 }
 
 /* ================================================================ LOGIN */
@@ -223,12 +298,15 @@ function renderLogin() {
       <input class="input" id="password" type="password" placeholder="••••••••" autocomplete="current-password"></div>
     <button class="btn btn-primary btn-block" id="go">Log in</button>
     <p class="small muted mt" style="text-align:center">New here?
-      <button class="link" onclick="location.hash='signup';render()">Create an account</button></p>
+      <button class="link" onclick="location.hash='signup';render()">Create an account</button>
+      <span class="muted"> · </span>
+      <button class="link" onclick="location.hash='register-uni';render()">Register your university</button></p>
     <div class="card tight mt" style="background:var(--lavender);border-color:#c7d2fe">
       <div class="tiny" style="text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600">Demo accounts</div>
       <div class="small mt-s"><b>Super admin</b> · super@eventflow.local · ChangeMe123!</div>
       <div class="small"><b>University admin</b> · admin@au.edu.pk · Organizer123</div>
       <div class="small"><b>Student</b> · sign up with any @au.edu.pk address</div>
+      <div class="small muted mt-s">Or log in as the super admin to create a university — its admin credentials are allotted to you.</div>
     </div>`);
 
   const err = $('#err');
@@ -246,10 +324,14 @@ function renderLogin() {
         setSession({ token: '', role: '', name: r.name, email: r.email, university: r.university || '' });
         return renderRejected(r);
       }
+      sessionStorage.removeItem('ef_pending'); S.pendingEmail = '';
       setSession({ token: r.token, role: r.role, name: r.name, email: r.email, university: r.university || '' });
+      toast(`Welcome back, ${(r.name || 'there').split(' ')[0]}!`);
       go('home');
     } catch (e) {
+      console.error('Login failed:', e);
       err.innerHTML = `<div class="err">⚠ ${esc(e.message)}</div>`;
+    } finally {
       btn.disabled = false; btn.textContent = 'Log in';
     }
   };
@@ -358,12 +440,12 @@ function renderSignupStep2() {
       <div class="field"><label>Department</label>
         <select class="input" id="department">
           <option value="">Select department</option>
-          ${['Computer Science', 'Electrical Engineering', 'Mechanical Engineering', 'Business Administration', 'Mathematics', 'Physics', 'Media Studies', 'Law'].map(x => `<option ${d.department === x ? 'selected' : ''}>${x}</option>`).join('')}
+          ${DEPARTMENTS.map(x => `<option ${d.department === x ? 'selected' : ''}>${x}</option>`).join('')}
         </select></div>
       <div class="field"><label>Degree program</label>
         <select class="input" id="program">
           <option value="">Select program</option>
-          ${['BS', 'BBA', 'BSc', 'BEd', 'MS', 'MBA', 'MPhil', 'PhD'].map(x => `<option ${d.program === x ? 'selected' : ''}>${x}</option>`).join('')}
+          ${PROGRAMS.map(x => `<option ${d.program === x ? 'selected' : ''}>${x}</option>`).join('')}
         </select></div>
     </div>
 
@@ -538,6 +620,9 @@ function studentShell(active, body) {
       <div class="who"><div class="avatar">${esc(initials(S.name))}</div></div>
     </div></div>
     <main>${body}</main>
+    <nav class="bottomnav">
+      ${studentTabs.map(t => `<button class="${t.id === active ? 'on' : ''}" onclick="go('${t.id}')">${ic(t.icon, 20)}<span>${t.label}</span></button>`).join('')}
+    </nav>
     <div class="footer">EventFlow · ${esc(S.university || '')} · Your university. Your events. Your community.</div>
   </div>`;
 }
@@ -809,6 +894,7 @@ async function joinTeam(compId, min, max) {
 async function studentMyEvents() {
   app.innerHTML = studentShell('myevents', `<div class="grid g3">${skeletonCards(3)}</div>`);
   const [events, me] = await Promise.all([loadEvents(), api('me')]);
+  S._events = events; S._me = me;
   const byId = Object.fromEntries(events.map(e => [e.id, e]));
   const regs = (me.registrations || []).filter(r => !r.cancelled);
   const teams = me.teams || [];
@@ -822,10 +908,10 @@ async function studentMyEvents() {
       const e = byId[r.eventId];
       if (!e) return '';
       return `
-      <div class="ticket">
+      <div class="ticket" style="cursor:pointer" onclick="showPass(${e.id})">
         <div class="between">
           <div>
-            <div class="tiny" style="color:#AFC0FF;text-transform:uppercase;letter-spacing:.08em">Entry pass</div>
+            <div class="tiny" style="color:#AFC0FF;text-transform:uppercase;letter-spacing:.08em">Entry pass · tap to open</div>
             <h3 style="margin-top:4px">${esc(e.title)}</h3>
           </div>
           <span class="pill approved" style="background:rgba(16,185,129,.22);color:#6EE7B7">Confirmed</span>
@@ -950,11 +1036,13 @@ async function studentProfile() {
 }
 
 /* =============================================================== ADMIN */
-const adminTabs = role => role === 'SuperAdmin'
+const adminTabs = role => role === 'super'
   ? [
       { id: 'overview', label: 'Dashboard', icon: 'chart' },
       { id: 'requests', label: 'Access Requests', icon: 'shield' },
+      { id: 'unirequests', label: 'Uni Requests', icon: 'mail' },
       { id: 'universities', label: 'Universities', icon: 'users' },
+      { id: 'users', label: 'Users', icon: 'user' },
       { id: 'events', label: 'All Events', icon: 'calendar' },
       { id: 'profile', label: 'Profile', icon: 'user' }
     ]
@@ -963,7 +1051,9 @@ const adminTabs = role => role === 'SuperAdmin'
       { id: 'requests', label: 'Access Requests', icon: 'shield' },
       { id: 'events', label: 'Events', icon: 'calendar' },
       { id: 'create', label: 'Create Event', icon: 'plus' },
-      { id: 'students', label: 'Students', icon: 'users' },
+      { id: 'competitions', label: 'Competitions', icon: 'trophy' },
+      { id: 'participants', label: 'Participants', icon: 'users' },
+      { id: 'students', label: 'Students', icon: 'user' },
       { id: 'profile', label: 'Profile', icon: 'user' }
     ];
 
@@ -976,11 +1066,11 @@ function adminShell(role, active, body) {
     <div class="topbar"><div class="topbar-in">
       <div class="brand" onclick="go('overview')">
         <div class="brand-mark">E</div>
-        <div>EventFlow<div class="brand-sub">${role === 'SuperAdmin' ? 'Platform console' : esc(S.university || 'Administration')}</div></div>
+        <div>EventFlow<div class="brand-sub">${role === 'super' ? 'Platform console' : esc(S.university || 'Administration')}</div></div>
       </div>
       <nav>${tabs.map(t => `<button class="${t.id === active ? 'on' : ''}" onclick="go('${t.id}')">${t.label}${t.id === 'requests' && _pendingCount ? ` · ${_pendingCount}` : ''}</button>`).join('')}</nav>
       <div class="spacer"></div>
-      <div class="who"><span class="pill neutral">${role === 'SuperAdmin' ? 'Super admin' : role === 'Focal' ? 'Focal person' : 'University admin'}</span>
+      <div class="who"><span class="pill neutral">${S.role === 'SuperAdmin' ? 'Super admin' : S.role === 'Focal' ? 'Focal person' : 'University admin'}</span>
         <div class="avatar">${esc(initials(S.name))}</div></div>
     </div></div>
     <main>${body}</main>
@@ -989,11 +1079,15 @@ function adminShell(role, active, body) {
 }
 
 async function renderAdmin(kind) {
-  const tab = ['overview', 'requests', 'events', 'create', 'students', 'universities', 'profile'].includes(S.route) ? S.route : 'overview';
+  const tab = ['overview', 'requests', 'unirequests', 'universities', 'users', 'events', 'create', 'competitions', 'participants', 'students', 'profile'].includes(S.route) ? S.route : 'overview';
   try { _pendingCount = (await api('admin/requests')).length; } catch { _pendingCount = 0; }
 
   if (tab === 'overview') return adminOverview(kind);
   if (tab === 'requests') return adminRequests(kind);
+  if (tab === 'unirequests') return adminUniRequests();
+  if (tab === 'users') return adminUsers();
+  if (tab === 'competitions') return adminCompetitions(kind);
+  if (tab === 'participants') return adminParticipants(kind);
   if (tab === 'events') return adminEvents(kind);
   if (tab === 'create') return adminCreate(kind);
   if (tab === 'students') return adminStudents(kind);
@@ -1005,6 +1099,7 @@ async function adminOverview(kind) {
   const [events, students, requests] = await Promise.all([
     api('admin/events'), api('admin/students').catch(() => []), api('admin/requests')
   ]);
+  const uniReqs = kind === 'super' ? await api('super/requests').catch(() => []) : [];
   const published = events.filter(e => e.status === 'Published').length;
   const reg = events.reduce((n, e) => n + (e.registered || 0), 0);
   const approved = students.filter(s => s.status === 'Approved').length;
@@ -1026,10 +1121,26 @@ async function adminOverview(kind) {
       <div class="stat"><div class="accent" style="background:#8B5CF6"></div><div class="n">${kind === 'super' ? students.length : approved}</div><div class="l">${kind === 'super' ? 'Students' : 'Approved students'}</div></div>
     </div>
 
-    ${requests.length ? `
+    ${(requests.length || uniReqs.length) ? `
     <div class="section-head"><h2>Needs your attention</h2>
-      <button class="link" onclick="go('requests')">All requests →</button></div>
-    <div class="grid">${requests.slice(0, 3).map(r => requestCard(r, kind)).join('')}</div>` : ''}
+      <div class="row" style="gap:12px">
+        ${uniReqs.length ? `<button class="link" onclick="go('unirequests')">Uni requests (${uniReqs.length}) →</button>` : ''}
+        ${requests.length ? `<button class="link" onclick="go('requests')">All requests →</button>` : ''}
+      </div></div>
+    <div class="grid">${requests.slice(0, 2).map(r => requestCard(r, kind)).join('')}
+      ${uniReqs.slice(0, 2).map(u => `
+      <div class="req">
+        <div class="uni-logo" style="width:46px;height:46px;font-size:16px">${esc(initials(u.name))}</div>
+        <div class="info">
+          <div class="nm">${esc(u.name)}</div>
+          <div class="small muted">${esc(u.adminEmail)}</div>
+          <div class="meta"><span class="chip">${u.emailDomain ? '@' + esc(u.emailDomain) : 'No domain'}</span><span class="chip">University request</span></div>
+        </div>
+        <div class="acts">
+          <button class="btn btn-success btn-sm" onclick="uniDecision(${u.id},true,'${esc(u.name)}')">Approve</button>
+          <button class="btn btn-danger btn-sm" onclick="uniDecision(${u.id},false,'${esc(u.name)}')">Reject</button>
+        </div>
+      </div>`).join('')}</div>` : ''}
 
     <div class="section-head"><h2>Upcoming events</h2>
       <button class="link" onclick="go('events')">All events →</button></div>
@@ -1118,6 +1229,50 @@ async function adminRequests(kind) {
           S.filter === 'Pending' ? 'Every student request has been handled. Nice work.' : 'Requests will show up here as students sign up.')}`);
 }
 
+window.showPass = id => {
+  const e = (S._events || []).find(x => x.id === id);
+  if (!e) return;
+  const uid = ((S._me || {}).userId || S.userId || 0).toString().padStart(4, '0');
+  const code = `EF-${e.id}-${uid}`;
+  modal({
+    title: 'Your entry pass',
+    body: `
+      <div style="text-align:center">
+        <div class="pass-qr">${qrSvg(e.id * 31 + uid * 7, code)}</div>
+        <div class="code mt-s" style="font-size:15px;letter-spacing:.1em">${esc(code)}</div>
+      </div>
+      <div class="kv mt" style="grid-template-columns:1fr 1fr">
+        <div><div class="k">Event</div><div class="v">${esc(e.title)}</div></div>
+        <div><div class="k">Holder</div><div class="v">${esc(((S._me || {}).name) || S.name || '')}</div></div>
+        <div><div class="k">Date</div><div class="v">${esc(fmtDate(e.start || e.date))}</div></div>
+        <div><div class="k">Venue</div><div class="v">${esc(e.venue || 'TBA')}</div></div>
+      </div>
+      <p class="tiny muted mt" style="text-align:center">Show this pass at the gate — staff scan the code or read it aloud.</p>`,
+    confirmText: 'Done',
+    onConfirm: async () => {}
+  });
+};
+function qrSvg(seed, code) {
+  // Deterministic pseudo-QR matrix — stable per user+event, looks the part on the pass.
+  const n = 21, cell = 8;
+  let h = 2166136261;
+  const str = code + seed;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  const rand = () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return (h >>> 0) / 4294967296; };
+  let rects = '';
+  const isFinder = (r, c) => (r < 7 && c < 7) || (r < 7 && c >= n - 7) || (r >= n - 7 && c < 7);
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    if (isFinder(r, c)) continue;
+    if (rand() > 0.52) rects += `<rect x="${c * cell}" y="${r * cell}" width="${cell}" height="${cell}"/>`;
+  }
+  const finder = (x, y) => `
+    <rect x="${x}" y="${y}" width="${cell * 7}" height="${cell * 7}" fill="none" stroke="#172554" stroke-width="${cell}"/>
+    <rect x="${x + cell * 2}" y="${y + cell * 2}" width="${cell * 3}" height="${cell * 3}"/>`;
+  return `<svg viewBox="0 0 ${n * cell} ${n * cell}" width="168" height="168" role="img" aria-label="Entry QR">
+    <rect width="100%" height="100%" fill="#fff"/>
+    <g fill="#172554">${rects}${finder(0, 0)}${finder((n - 7) * cell, 0)}${finder(0, (n - 7) * cell)}</g>
+  </svg>`;
+}
 window.setFilter = f => { S.filter = f; render(); };
 
 async function adminEvents(kind) {
@@ -1247,8 +1402,13 @@ async function adminStudents(kind) {
   const students = await api('admin/students');
 
   app.innerHTML = adminShell(kind, 'students', `
-    <h1>Students</h1>
-    <p class="muted">${students.length} student account${students.length === 1 ? '' : 's'} at ${esc(S.university || 'your university')}.</p>
+    <div class="between">
+      <div>
+        <h1>Students</h1>
+        <p class="muted">${students.length} student account${students.length === 1 ? '' : 's'} at ${esc(S.university || 'your university')}.</p>
+      </div>
+      <button class="btn btn-primary" onclick="enrollStudent()">${ic('plus', 16)} Enroll student</button>
+    </div>
     ${students.length ? `
     <div class="card tight mt" style="padding:6px 8px;overflow-x:auto">
       <table class="table">
@@ -1295,7 +1455,14 @@ async function adminUniversities() {
             <div><div class="k">Email domain</div><div class="v">${o.emailDomain ? '@' + esc(o.emailDomain) : '—'}</div></div>
             <div><div class="k">Invite code</div><div class="v">${esc(o.inviteCode || '—')}</div></div>
           </div>
+          <div class="mt-s">
+            <div class="k tiny muted" style="text-transform:uppercase;letter-spacing:.05em">Allotted admins</div>
+            <div class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap">
+              ${(o.admins || []).length ? o.admins.map(a => `<span class="chip">${esc(a)}</span>`).join('') : '<span class="small muted">None yet — use “Allot admin”.</span>'}
+            </div>
+          </div>
           <div class="btn-row mt-s">
+            <button class="btn btn-soft btn-sm" onclick="allotAdmin(${o.id})">Allot admin</button>
             <button class="btn btn-ghost btn-sm" onclick="orgAct(${o.id},'invite-code')">New invite code</button>
             <button class="btn ${o.isApproved ? 'btn-danger' : 'btn-success'} btn-sm" onclick="orgAct(${o.id},'${o.isApproved ? 'suspend' : 'approve'}')">
               ${o.isApproved ? 'Suspend' : 'Approve'}</button>
@@ -1308,19 +1475,330 @@ window.orgAct = async (id, action) => {
   try { await api(`super/organizations/${id}/${action}`, {}); toast('Updated.'); render(); }
   catch (e) { toast(e.message, true); }
 };
+/* ---- University requests (super) ---- */
+window.uniDecision = (id, approve, name) => modal({
+  title: approve ? `Approve ${name}?` : `Reject ${name}?`,
+  body: approve
+    ? 'Their admin can log in right away and start enrolling students. The university becomes selectable in student signup.'
+    : 'The university request and its admin account are removed. They can register again later.',
+  confirmText: approve ? 'Approve university' : 'Reject',
+  danger: !approve,
+  onConfirm: async () => {
+    await api(`super/organizations/${id}/${approve ? 'approve' : 'reject'}`, {});
+    toast(approve ? `${name} approved.` : `${name} rejected.`);
+    render();
+  }
+});
+
+async function adminUniRequests() {
+  app.innerHTML = adminShell('super', 'unirequests', `<div class="card">${skeletonCards(3)}</div>`);
+  const list = await api('super/requests');
+  app.innerHTML = adminShell('super', 'unirequests', `
+    <h1>University Requests</h1>
+    <p class="muted">Universities that asked to join EventFlow. Approving activates them and lets their admin in.</p>
+    ${list.length ? `<div class="grid mt">${list.map(u => `
+      <div class="req">
+        <div class="uni-logo" style="width:46px;height:46px;font-size:16px">${esc(initials(u.name))}</div>
+        <div class="info">
+          <div class="nm">${esc(u.name)}</div>
+          <div class="small muted">${esc(u.adminEmail)} · Admin: ${esc(u.adminName)}</div>
+          <div class="meta">
+            <span class="chip">${u.emailDomain ? '@' + esc(u.emailDomain) : 'No domain'}</span>
+            <span class="chip">Pending</span>
+          </div>
+        </div>
+        <div class="acts">
+          <button class="btn btn-success btn-sm" onclick="uniDecision(${u.id},true,'${esc(u.name)}')">Approve</button>
+          <button class="btn btn-danger btn-sm" onclick="uniDecision(${u.id},false,'${esc(u.name)}')">Reject</button>
+        </div>
+      </div>`).join('')}</div>`
+      : emptyState('🏫', 'No pending requests', 'When a university registers from the login screen (“Register your university”), it shows up here for approval.')}`);
+}
+
+/* ---- Users (super) ---- */
+window.setUserRole = r => { S.userRole = r; render(); };
+async function adminUsers() {
+  app.innerHTML = adminShell('super', 'users', `<div class="card">${skeletonCards(4)}</div>`);
+  const users = await api('super/users');
+  const q = (S.userQuery || '').toLowerCase();
+  const role = S.userRole || 'All';
+  const list = users.filter(u =>
+    (role === 'All' || u.role === role) &&
+    (!q || (u.name + ' ' + u.email + ' ' + (u.university || '')).toLowerCase().includes(q)));
+  const roles = ['All', 'Student', 'Admin', 'Focal', 'SuperAdmin'];
+  app.innerHTML = adminShell('super', 'users', `
+    <h1>Users</h1>
+    <p class="muted">${users.length} accounts across EventFlow — students, admins and super admins.</p>
+    <div class="searchbar">${ic('search', 18)}
+      <input class="input" id="uq" placeholder="Search name, email or university…" value="${esc(S.userQuery || '')}"></div>
+    <div class="filters">
+      ${roles.map(r => `<button class="${role === r ? 'on' : ''}" onclick="setUserRole('${r}')">${r === 'All' ? 'All roles' : r}<span class="count"> · ${r === 'All' ? users.length : users.filter(u => u.role === r).length}</span></button>`).join('')}
+    </div>
+    ${list.length ? `
+    <div class="card tight" style="padding:6px 8px;overflow-x:auto">
+      <table class="table">
+        <thead><tr><th>User</th><th>Role</th><th>University</th><th>Status</th><th>Joined</th></tr></thead>
+        <tbody>${list.map(u => `
+          <tr>
+            <td><div class="row" style="gap:10px">
+              <div class="avatar" style="width:34px;height:34px;font-size:12px">${esc(initials(u.name))}</div>
+              <div><div class="nm">${esc(u.name)}</div><div class="tiny muted">${esc(u.email)}</div></div>
+            </div></td>
+            <td><span class="chip">${esc(u.role)}</span></td>
+            <td>${esc(u.university || '—')}</td>
+            <td><span class="pill ${esc(u.status).toLowerCase()}">${esc(u.status)}</span></td>
+            <td class="small muted">${esc(fmtDate(u.createdAt))}</td>
+          </tr>`).join('')}</tbody>
+      </table>
+    </div>` : emptyState('🔍', 'No users match', 'Try another search term or role filter.')}`);
+  const i = $('#uq');
+  i.addEventListener('input', e => {
+    S.userQuery = e.target.value;
+    clearTimeout(i._t);
+    i._t = setTimeout(() => {
+      render();
+      const j = $('#uq');
+      if (j) { j.focus(); j.setSelectionRange(j.value.length, j.value.length); }
+    }, 260);
+  });
+}
+
+/* ---- Competitions (admin) ---- */
+async function adminCompetitions() {
+  app.innerHTML = adminShell('admin', 'competitions', `<div class="card">${skeletonCards(3)}</div>`);
+  const [events, comps] = await Promise.all([api('admin/events'), api('admin/competitions')]);
+  const sel = S.compEvent || (events[0] && events[0].id) || 0;
+  app.innerHTML = adminShell('admin', 'competitions', `
+    <h1>Competitions</h1>
+    <p class="muted">Team contests attached to your events — students register teams from the event page.</p>
+    <div class="grid g2 mt">
+      <div class="card">
+        <h3>Add competition</h3>
+        <div id="cerr" class="mt-s"></div>
+        ${events.length ? `
+        <div class="field"><label>Event</label>
+          <select class="input" id="c-event">${events.map(e => `<option value="${e.id}" ${e.id == sel ? 'selected' : ''}>${esc(e.title)}</option>`).join('')}</select></div>
+        <div class="field"><label>Title</label><input class="input" id="c-title" placeholder="Robo Wars"></div>
+        <div class="form-row">
+          <div class="field"><label>Min members</label><input class="input" id="c-min" type="number" value="2" min="1"></div>
+          <div class="field"><label>Max members</label><input class="input" id="c-max" type="number" value="4" min="1"></div>
+        </div>
+        <div class="form-row">
+          <div class="field"><label>Fee per person (Rs.)</label><input class="input" id="c-fee" type="number" value="0" min="0"></div>
+          <div class="field"><label>Date</label><input class="input" id="c-date" type="datetime-local"></div>
+        </div>
+        <div class="field"><label>Duration (minutes)</label><input class="input" id="c-dur" type="number" value="60" min="15"></div>
+        <button class="btn btn-primary btn-block" id="c-save">Create competition</button>`
+          : `<div class="mt-s">${emptyState('🏆', 'Create an event first', 'Competitions live inside events.', `<button class="btn btn-primary mt" onclick="go('create')">Create event</button>`)}</div>`}
+      </div>
+      <div class="card">
+        <h3>All competitions</h3>
+        ${comps.length ? `<div class="notes mt-s">${comps.map(c => `
+          <div class="note">
+            <span class="dot" style="background:#F59E0B"></span>
+            <div style="flex:1">
+              <div class="msg"><b>${esc(c.title)}</b> · ${esc(c.eventTitle)}</div>
+              <div class="when">${c.minMembers}–${c.maxMembers} members · ${c.feePerPerson ? money(c.feePerPerson) : 'free'} · ${esc(fmtDate(c.date))} · ${c.durationMinutes} min</div>
+            </div>
+            <button class="btn btn-danger btn-sm" onclick="delComp(${c.id})">Delete</button>
+          </div>`).join('')}</div>`
+          : emptyState('🏆', 'No competitions yet', 'Create one on the left — it appears on the event page with team registration.')}
+      </div>
+    </div>`);
+  const pad = n => String(n).padStart(2, '0');
+  const d = new Date(Date.now() + 7 * 86400000); d.setHours(9, 0, 0, 0);
+  $('#c-date').value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  $('#c-save').onclick = async () => {
+    const v = id => $('#' + id).value;
+    if (!v('c-title').trim()) { $('#cerr').innerHTML = '<div class="err">⚠ Give the competition a title.</div>'; return; }
+    const btn = $('#c-save'); btn.disabled = true;
+    try {
+      await api(`admin/events/${v('c-event')}/competitions`, {
+        title: v('c-title').trim(),
+        minMembers: +v('c-min') || 1,
+        maxMembers: +v('c-max') || 1,
+        feePerPerson: +v('c-fee') || 0,
+        date: v('c-date'),
+        durationMinutes: +v('c-dur') || 60
+      });
+      toast('Competition created.');
+      render();
+    } catch (e) {
+      $('#cerr').innerHTML = `<div class="err">⚠ ${esc(e.message)}</div>`;
+      btn.disabled = false;
+    }
+  };
+}
+window.delComp = id => modal({
+  title: 'Delete competition?',
+  body: 'Teams registered for it are removed too. This cannot be undone.',
+  confirmText: 'Delete', danger: true,
+  onConfirm: async () => {
+    await api(`admin/competitions/${id}`, undefined, 'DELETE');
+    toast('Competition deleted.');
+    render();
+  }
+});
+
+/* ---- Participants (admin) ---- */
+window.markPresent = async (eventId, userId) => {
+  try { await api(`admin/events/${eventId}/attendance/${userId}`, {}); toast('Checked in.'); render(); }
+  catch (e) { toast(e.message, true); }
+};
+window.volDecide = async (eventId, appId, approve) => {
+  try {
+    await api(`admin/events/${eventId}/applications/${appId}/${approve ? 'approve' : 'reject'}`, {});
+    toast(approve ? 'Volunteer approved.' : 'Volunteer rejected.');
+    render();
+  } catch (e) { toast(e.message, true); }
+};
+async function adminParticipants() {
+  app.innerHTML = adminShell('admin', 'participants', `<div class="card">${skeletonCards(4)}</div>`);
+  const events = await api('admin/events');
+  if (!events.length) {
+    return void (app.innerHTML = adminShell('admin', 'participants',
+      emptyState('👥', 'No events yet', 'Create an event first — participants appear as students register.',
+        `<button class="btn btn-primary mt" onclick="go('create')">Create event</button>`)));
+  }
+  const sel = events.some(x => x.id == S.partEvent) ? S.partEvent : events[0].id;
+  S.partEvent = sel;
+  const [details, depts] = await Promise.all([
+    api(`admin/events/${sel}/details`),
+    api('departments').catch(() => [])
+  ]);
+  const deptName = id => (depts.find(d => d.id === id) || {}).name || '—';
+  const ev = events.find(x => x.id == sel);
+  app.innerHTML = adminShell('admin', 'participants', `
+    <div class="between">
+      <div><h1>Participants</h1><p class="muted">People, check-ins and volunteer reviews for one event.</p></div>
+      <select class="input" id="p-event" style="max-width:320px">${events.map(x => `<option value="${x.id}" ${x.id == sel ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</select>
+    </div>
+    <div class="grid g4 mt">
+      <div class="stat"><div class="accent"></div><div class="n">${details.people.length}</div><div class="l">People</div></div>
+      <div class="stat"><div class="accent" style="background:var(--green)"></div><div class="n">${details.present.length}</div><div class="l">Checked in</div></div>
+      <div class="stat"><div class="accent" style="background:#F59E0B"></div><div class="n">${details.applications.length}</div><div class="l">Volunteer apps</div></div>
+      <div class="stat"><div class="accent" style="background:#8B5CF6"></div><div class="n">${details.competitions.length}</div><div class="l">Competitions</div></div>
+    </div>
+
+    <div class="section-head"><h2>People — ${esc(ev ? ev.title : '')}</h2></div>
+    ${details.people.length ? `
+    <div class="card tight" style="padding:6px 8px;overflow-x:auto">
+      <table class="table">
+        <thead><tr><th>Name</th><th>Email</th><th>Attendance</th></tr></thead>
+        <tbody>${details.people.map(p => {
+          const here = details.present.includes(p.id);
+          return `<tr>
+            <td class="nm">${esc(p.name)}</td>
+            <td class="small">${esc(p.email)}</td>
+            <td>${here ? '<span class="pill approved">Present</span>'
+              : `<button class="btn btn-soft btn-sm" onclick="markPresent(${sel},${p.id})">Mark present</button>`}</td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table>
+    </div>` : emptyState('🧑‍🎓', 'Nobody yet', 'Students, teams and volunteers appear here as they register.')}
+
+    <div class="section-head"><h2>Volunteer applications</h2></div>
+    ${details.applications.length ? `<div class="notes">${details.applications.map(a => {
+      const person = details.people.find(pp => pp.id === a.userId) || { name: 'User ' + a.userId };
+      const duties = details.assignments.filter(x => x.userId === a.userId);
+      return `<div class="note">
+        <span class="dot" style="background:${a.status === 'Approved' ? 'var(--green)' : a.status === 'Rejected' ? 'var(--red)' : '#F59E0B'}"></span>
+        <div style="flex:1">
+          <div class="msg"><b>${esc(person.name)}</b> · ${esc(deptName(a.departmentId))}</div>
+          <div class="when">${duties.length ? duties.map(dd => esc(dd.responsibility)).join(', ') : 'No duty assigned yet'}</div>
+        </div>
+        <div class="row" style="gap:6px">
+          <span class="pill ${esc(a.status).toLowerCase()}">${esc(a.status)}</span>
+          ${a.status === 'Pending' ? `
+            <button class="btn btn-success btn-sm" onclick="volDecide(${sel},${a.id},true)">Approve</button>
+            <button class="btn btn-danger btn-sm" onclick="volDecide(${sel},${a.id},false)">Reject</button>` : ''}
+        </div>
+      </div>`;
+    }).join('')}</div>` : emptyState('🤝', 'No applications', 'Volunteer applications from students appear here for review.')}`);
+  $('#p-event').onchange = e => { S.partEvent = +e.target.value; render(); };
+}
+
 window.addUniversity = () => modal({
   title: 'Add university',
   body: `
     <div class="field"><label>University name</label><input class="input" id="uname" placeholder="Comsats University Islamabad"></div>
     <div class="field"><label>Student email domain</label><input class="input" id="udomain" placeholder="ciit.edu.pk">
-      <span class="hint">Students must sign up with an address ending in this domain.</span></div>`,
-  confirmText: 'Add university',
+      <span class="hint">Students must sign up with an address ending in this domain. Admin credentials are allotted on the next screen.</span></div>`,
+  confirmText: 'Create & allot admin',
   onConfirm: async () => {
     const name = $('#uname').value.trim(), domain = $('#udomain').value.trim().toLowerCase();
     if (!name) throw new Error('Enter a university name.');
-    await api('super/organizations', { name, emailDomain: domain });
-    toast('University added.');
+    const r = await api('super/organizations', { name, emailDomain: domain });
     render();
+    setTimeout(() => credsModal('University created — admin credentials allotted', r.admin.email, r.admin.password), 0);
+  }
+});
+
+// Shows allotted credentials once, with copy buttons.
+function credsModal(title, email, password) {
+  modal({
+    title,
+    body: `
+      <div class="err" style="background:var(--amber-bg);color:var(--amber)">Save these now — they are shown only once.</div>
+      <div class="card tight" style="background:var(--lavender);border-color:#c7d2fe">
+        <div class="tiny muted" style="text-transform:uppercase;letter-spacing:.06em">Email</div>
+        <div class="between"><b style="word-break:break-all">${esc(email)}</b>
+          <button class="btn btn-soft btn-sm" data-copy="${esc(email)}">Copy</button></div>
+        <div class="tiny muted mt-s" style="text-transform:uppercase;letter-spacing:.06em">Password</div>
+        <div class="between"><b style="font-family:monospace;letter-spacing:.05em">${esc(password)}</b>
+          <button class="btn btn-soft btn-sm" data-copy="${esc(password)}">Copy</button></div>
+      </div>
+      <p class="small muted mt-s">The university admin logs in with these, then approves access requests and enrolls students.</p>`,
+    confirmText: 'Done',
+    onConfirm: async () => {}
+  });
+  document.querySelectorAll('#modal-root [data-copy]').forEach(b => {
+    b.onclick = () => {
+      const text = b.dataset.copy;
+      const done = () => toast('Copied to clipboard');
+      const fallback = () => {
+        const ta = document.createElement('textarea');
+        ta.value = text; document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); done(); } catch { toast('Copy manually: ' + text); }
+        ta.remove();
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(fallback);
+      else fallback();
+    };
+  });
+}
+
+window.allotAdmin = async id => {
+  try {
+    const r = await api(`super/organizations/${id}/admins`, {});
+    credsModal('Admin credentials allotted', r.email, r.password);
+  } catch (e) { toast(e.message, true); }
+};
+
+window.enrollStudent = () => modal({
+  title: 'Enroll student',
+  body: `
+    <div class="field"><label>Full name</label><input class="input" id="e-name" placeholder="Ali Raza"></div>
+    <div class="field"><label>University email</label><input class="input" id="e-email" type="email" placeholder="ali@au.edu.pk"></div>
+    <div class="field"><label>Registration number</label><input class="input" id="e-reg" placeholder="2023-FAIET-0142"></div>
+    <div class="form-row">
+      <div class="field"><label>Department</label>
+        <select class="input" id="e-dept"><option value="">Select</option>${DEPARTMENTS.map(x => `<option>${x}</option>`).join('')}</select></div>
+      <div class="field"><label>Degree program</label>
+        <select class="input" id="e-prog"><option value="">Select</option>${PROGRAMS.map(x => `<option>${x}</option>`).join('')}</select></div>
+    </div>
+    <div class="field"><label>Password (optional)</label>
+      <input class="input" id="e-pass" type="password" placeholder="Leave blank to generate one">
+      <span class="hint">The student is enrolled as <b>Approved</b> — no approval wait. Credentials are shown after enrolling.</span></div>`,
+  confirmText: 'Enroll student',
+  onConfirm: async () => {
+    const g = id => document.getElementById(id);
+    const r = await api('admin/students', {
+      name: g('e-name').value.trim(), email: g('e-email').value.trim(), regNo: g('e-reg').value.trim(),
+      department: g('e-dept').value, program: g('e-prog').value, password: g('e-pass').value || undefined
+    });
+    render();
+    setTimeout(() => credsModal('Student enrolled', r.email, r.password), 0);
   }
 });
 

@@ -6,10 +6,15 @@ EventFlow is a university event discovery platform with a university-admin appro
 workflow, built **strictly on .NET** with a **Supabase (PostgreSQL)** database.
 
 ```
+0. Super admin registers a university
+   → admin credentials (email + password) are allotted, shown once
+   (a university can also request to join from the login screen —
+    "Register your university" → super admin approves under Uni Requests)
 1. Student creates an account      → name, university email, reg number, password
 2. System checks the email domain  → student@au.edu.pk  ⇒  Air University
 3. Account goes into Pending       → "waiting for university admin approval"
 4. University admin sees the request in Access Requests
+   (or enrolls students directly — they start as Approved)
 5. Admin approves or rejects       → student gets access (or a clear reason)
 ```
 
@@ -67,14 +72,29 @@ Requires the **.NET 10 SDK**. The MAUI app additionally needs the MAUI workload
 Students can also sign up with any `@au.edu.pk`, `@nust.edu.pk` or `@lums.edu.pk`
 address.
 
-### Try the whole approval flow
+### Try the whole flow
+
+**Phase A — super admin allots a university admin**
+
+1. Log in as `super@eventflow.local` / `ChangeMe123!` → **Universities** →
+   **New** (name + student email domain). Pending self-registrations wait
+   under **Uni Requests**, every account is listed under **Users**.
+2. The university is created and its **admin credentials are allotted** —
+   email and password shown once with copy buttons (no mail server in the
+   project; the credentials are handed over on screen).
+3. Log out, log in as that allotted admin → **Students** → **Enroll student**
+   (starts as *Approved*, credentials shown after enrolling), or review
+   signups under **Access Requests**.
+   Lost the credentials? Every university card has an **Allot admin** button.
+
+**Phase B — student self-signup with approval**
 
 1. Open the app → **Create an account**.
 2. Step 1 — name, `someone@au.edu.pk`, registration number, password.
 3. Step 2 — the university is detected from the domain; pick department and
    program → **Submit registration request**.
 4. You land on the **pending screen** with the three-step progress indicator.
-5. In a second window log in as `admin@au.edu.pk` → **Access Requests** →
+5. In a second window log in as the university admin → **Access Requests** →
    **Approve** (or **Reject** with a reason).
 6. Back on the pending screen press **Check status** (it also polls every 6 s),
    then log in — the student home dashboard appears.
@@ -91,6 +111,15 @@ address.
 | `POST` | `/api/admin/requests/{id}/approve` | Approve |
 | `POST` | `/api/admin/requests/{id}/reject` | Reject, with a reason |
 | `GET` | `/api/admin/students` | All students with status |
+| `POST` | `/api/admin/students` | Admin enrolls a student (Approved), allots password |
+| `POST` | `/api/super/organizations` | Create university + allot its admin credentials |
+| `POST` | `/api/super/organizations/{id}/admins` | Allot (generate) an admin for a university |
+| `POST` | `/api/auth/register-university` | Public university request (creates a pending org + notifies the super admin) |
+| `GET` | `/api/super/requests` | Pending university requests for the super admin |
+| `POST` | `/api/super/organizations/{id}/approve\|suspend\|reject` | Decide on a university (reject removes it and its admin) |
+| `GET` | `/api/super/users` | Every account with role, status and university |
+| `GET` | `/api/admin/competitions` | Competitions per event (team contests) |
+| `DELETE` | `/api/admin/competitions/{id}` | Remove a competition and its teams |
 
 `User` carries `RegNo`, `Program`, `Status`, `CreatedAt`, `RejectReason`;
 `Event` carries `Category` and `Fee`.
@@ -104,15 +133,18 @@ pending approval with progress indicator, rejected state.
 **Student** — Home (greeting, search, featured event, categories, upcoming
 events), Explore (filter + search), Event details (seats, register, volunteer,
 competitions), My Events (entry passes, teams, payments), Alerts (Today /
-Earlier), Profile.
+Earlier), Profile — with a mobile bottom nav (Home / Explore / My Events /
+Alerts / Profile) and a QR entry pass you can open from any registration.
 
 **University admin** — Dashboard (stat cards, needs-attention, upcoming events),
 Access Requests (cards, All / Pending / Rejected filters, confirmation sheet
 before every decision), Events (draft → submit → approve → publish → cancel),
-Create Event, Students, Profile.
+Create Event, Competitions (add/delete team contests per event), Participants
+(people, mark present, approve/reject volunteers), Students (enroll), Profile.
 
 **Super admin** — the same console plus Universities (domains, invite codes,
-suspend/approve).
+allotted admins, suspend/approve), Uni Requests (approve/reject universities
+that registered themselves), and Users (searchable list of every account).
 
 Students get an event-discovery look, admins get a management dashboard — one
 navy-and-lavender identity, different layouts per role.

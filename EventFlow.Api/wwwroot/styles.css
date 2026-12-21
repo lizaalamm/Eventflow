@@ -436,3 +436,103 @@ textarea.input{min-height:96px;resize:vertical}
 .mt{margin-top:16px}.mt-s{margin-top:10px}.mb{margin-bottom:16px}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .between{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+
+/* ============================================================ REVAMP 2026 */
+/* Sleek finishing pass: bottom nav, digital pass, focus, motion, polish.   */
+
+/* --- student bottom navigation (mobile) --- */
+.bottomnav{
+  position:fixed;left:0;right:0;bottom:0;z-index:60;
+  display:none;gap:2px;padding:6px 8px calc(6px + env(safe-area-inset-bottom));
+  background:rgba(255,255,255,.92);backdrop-filter:blur(14px);
+  border-top:1px solid var(--line);box-shadow:0 -10px 30px -22px rgba(23,37,84,.5);
+}
+.bottomnav button{
+  flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;
+  border:0;background:none;padding:7px 2px 5px;border-radius:12px;cursor:pointer;
+  color:var(--muted);font:500 10.5px/1.1 Inter,sans-serif;letter-spacing:.02em;
+  transition:color .18s,background .18s,transform .18s;
+}
+.bottomnav button svg{stroke-width:1.8}
+.bottomnav button:active{transform:scale(.93)}
+.bottomnav button.on{color:var(--blue);background:var(--lavender);font-weight:600}
+@media(max-width:760px){
+  .bottomnav{display:flex}
+  .footer{padding-bottom:96px}
+  .topbar{position:sticky;top:0;z-index:50;background:rgba(248,250,252,.92);backdrop-filter:blur(10px)}
+}
+
+/* --- QR / digital ticket screen --- */
+.pass-qr{
+  display:inline-flex;padding:14px;background:#fff;border:1px solid var(--line);
+  border-radius:16px;box-shadow:var(--shadow);line-height:0;
+}
+.pass-qr svg{display:block;border-radius:6px}
+
+/* --- motion & focus polish --- */
+.btn{transition:transform .16s ease,box-shadow .16s ease,background .16s ease,border-color .16s ease}
+.btn:hover:not(:disabled){transform:translateY(-1px)}
+.btn:active:not(:disabled){transform:translateY(0) scale(.985)}
+.btn-primary:hover:not(:disabled){box-shadow:0 12px 26px -14px rgba(69,104,220,.85)}
+.card,.req,.ev,.note,.ticket{transition:box-shadow .2s ease,transform .2s ease,border-color .2s ease}
+.card:hover,.req:hover,.ev:hover{box-shadow:0 14px 34px -20px rgba(23,37,84,.32);border-color:#C7D2FE}
+.input{transition:border-color .16s,box-shadow .16s,background .16s}
+.input:focus{border-color:var(--blue);box-shadow:0 0 0 4px rgba(69,104,220,.14);background:#fff}
+button:focus-visible,a:focus-visible,select:focus-visible{
+  outline:2px solid var(--blue);outline-offset:2px;border-radius:8px;
+}
+.chip,.pill,.stat,.filters button{transition:all .16s ease}
+.filters button:hover{border-color:#C7D2FE;color:var(--navy)}
+.filters button.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.filters button.on .count{color:#C7D2FE}
+.empty .ic{background:var(--lavender);box-shadow:inset 0 0 0 1px #C7D2FE}
+.skel{position:relative;overflow:hidden}
+.skel::after{
+  content:"";position:absolute;inset:0;transform:translateX(-100%);
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.65),transparent);
+  animation:glide 1.4s infinite;
+}
+@keyframes glide{100%{transform:translateX(100%)}}
+.pill{font-weight:600;letter-spacing:.02em}
+h1{letter-spacing:-.02em}
+h2{letter-spacing:-.01em}
+.section-head h2{font-size:19px}
+.topbar h1{font-size:19px}
+.link{transition:color .15s}
+.link:hover{color:var(--blue)}
+.ticket{
+  background:linear-gradient(135deg,#1E2F6B 0%,#172554 58%,#1B2B60 100%);
+  border:1px solid rgba(199,210,254,.28);border-radius:16px;padding:18px;color:#EEF2FF;
+  box-shadow:0 18px 44px -26px rgba(23,37,84,.9);position:relative;overflow:hidden;
+}
+.ticket::before{
+  content:"";position:absolute;top:-40%;right:-18%;width:220px;height:220px;border-radius:50%;
+  background:radial-gradient(circle,rgba(110,160,255,.28),transparent 65%);
+}
+.ticket .code{
+  font:600 15px/1 Poppins,sans-serif;letter-spacing:.14em;color:#fff;
+  background:rgba(255,255,255,.1);border:1px dashed rgba(199,210,254,.55);
+  border-radius:10px;padding:9px 12px;text-align:center;margin-top:12px;
+}
+.ticket .perf{height:1px;background:repeating-linear-gradient(90deg,rgba(199,210,254,.6) 0 7px,transparent 7px 14px);margin:14px 0 12px}
+.ticket h3{color:#fff}
+.table thead th{
+  font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);
+  font-weight:600;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap;
+}
+.table tbody td{padding:11px 12px;border-bottom:1px solid var(--line-soft);vertical-align:middle}
+.table tbody tr:last-child td{border-bottom:0}
+.table tbody tr:hover{background:#FAFBFF}
+.stat{position:relative;overflow:hidden}
+.stat .accent{position:absolute;top:0;left:0;right:0;height:3px;background:var(--blue);opacity:.9}
+.stat .n{font-variant-numeric:tabular-nums}
+.searchbar{background:#fff;border:1px solid var(--line);border-radius:14px;display:flex;align-items:center;gap:8px;padding:10px 14px;box-shadow:var(--shadow)}
+.searchbar svg{color:var(--muted);flex:0 0 auto}
+.searchbar .input{border:0;box-shadow:none;background:none;padding:0;flex:1}
+.searchbar .input:focus{box-shadow:none}
+.searchbar:focus-within{border-color:var(--blue);box-shadow:0 0 0 4px rgba(69,104,220,.14)}
+.modal-card{animation:pop .28s cubic-bezier(.2,.9,.3,1.2)}
+.scrim{animation:fade .2s ease}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms !important;transition-duration:.01ms !important}
+}

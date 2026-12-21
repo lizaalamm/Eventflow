@@ -41,6 +41,18 @@ using (var s = app.Services.CreateScope())
             new Organization { Name = "Lahore University of Management Sciences", EmailDomain = "lums.edu.pk", IsApproved = true, InviteCode = Code() });
         db.SaveChanges();
     }
+    // University admin for the demo university (see README credentials).
+    if (!db.Users.Any(u => u.Email == "admin@au.edu.pk"))
+    {
+        var org = db.Organizations.FirstOrDefault(o => o.EmailDomain == "au.edu.pk");
+        if (org is not null)
+        {
+            var demoAdmin = new User { OrgId = org.Id, Name = "Dr. Sana Ahmed", Email = "admin@au.edu.pk", Role = "Admin", Department = "Computer Science", Status = "Approved" };
+            demoAdmin.PasswordHash = hasher.HashPassword(demoAdmin, "Organizer123");
+            db.Add(demoAdmin);
+            db.SaveChanges();
+        }
+    }
     // Demo data so a fresh database is instantly explorable.
     if (!db.Events.Any())
     {
@@ -123,6 +135,31 @@ async Task<IResult> CreateUser(Db db, NewUser x, string role, int? org, string d
     return Results.Ok(new { u.Id, u.Name, u.Email, u.Role, u.Status });
 }
 
+// --- credential allotment -------------------------------------------------
+static string GenPassword() => "Ef-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(4));
+static string NextAdminEmail(Db db, Organization o)
+{
+    var stem = o.EmailDomain != ""
+        ? "admin@" + o.EmailDomain
+        : "admin-" + new string(o.Name.ToLowerInvariant().Where(char.IsLetterOrDigit).Take(12).ToArray()) + "@eventflow.local";
+    var email = stem; var i = 1;
+    while (db.Users.Any(u => u.Email == email)) { i++; email = stem.Replace("@", i + "@"); }
+    return email;
+}
+async Task<(string? Email, string? Password, string? Error)> AllotAdmin(Db db, Organization o, string? name, string? email, string? password)
+{
+    var mail = string.IsNullOrWhiteSpace(email) ? NextAdminEmail(db, o) : email.Trim().ToLower();
+    if (await db.Users.AnyAsync(u => u.Email == mail)) return (null, null, "Email already used");
+    var pass = string.IsNullOrWhiteSpace(password) ? GenPassword() : password;
+    if (pass.Length < 8) return (null, null, "Password needs 8 or more characters");
+    var u = new User { OrgId = o.Id, Name = string.IsNullOrWhiteSpace(name) ? "Administrator" : name.Trim(), Email = mail, Role = "Admin", Status = "Approved", CreatedAt = DateTime.Now };
+    u.PasswordHash = hasher.HashPassword(u, pass);
+    db.Add(u); await db.SaveChangesAsync();
+    Notify(db, u.Id, $"Administrator account created for {o.Name}.");
+    await db.SaveChangesAsync();
+    return (u.Email, pass, null);
+}
+
 // Accounts
 app.MapGet("/api/universities", (Db db) => db.Organizations.Where(o => o.IsApproved).OrderBy(o => o.Name).Select(o => new { o.Id, o.Name }).ToListAsync());
 // Screen 2 of registration: type the university email, the server identifies the university.
@@ -151,25 +188,40 @@ app.MapPost("/api/auth/signup", async (Db db, StudentSignup x) =>
     if (!byDomain && !byCode) return Bad("Use your university email or a valid invite code");
     if (string.IsNullOrWhiteSpace(x.Name)) return Bad("Enter your full name");
     if (string.IsNullOrWhiteSpace(x.RegNo)) return Bad("Enter your registration number");
-    if ((x.Password ?? "").Length < 8) return Bad("Password needs 8 or more characters");
+    var password = x.Password ?? "";
+    if (password.Length < 8) return Bad("Password needs 8 or more characters");
     if (await db.Users.AnyAsync(u => u.Email == email)) return Bad("Email already used");
     var u = new User { Name = x.Name.Trim(), Email = email, Role = "Student", OrgId = uni.Id, Department = x.Department ?? "", RegNo = x.RegNo.Trim(), Program = x.Program ?? "", Status = "Pending", CreatedAt = DateTime.Now };
-    u.PasswordHash = hasher.HashPassword(u, x.Password);
+    u.PasswordHash = hasher.HashPassword(u, password);
     db.Add(u); await db.SaveChangesAsync();
     Notify(db, u.Id, $"Your registration request was sent to {uni.Name}.");
     await db.SaveChangesAsync();
     return Results.Ok(new { u.Id, u.Name, u.Email, u.Role, u.Status, university = uni.Name, u.CreatedAt });
 });
+// A university can request registration; it stays invisible to students
+// until the super admin approves it (see /api/super/requests).
 app.MapPost("/api/auth/register-university", async (Db db, UniversitySignup x) =>
 {
     var uni = x.University.Trim();
     if (uni == "" || await db.Organizations.AnyAsync(o => o.Name.ToLower() == uni.ToLower())) return Bad("University name is empty or already registered");
+    var domain = (x.EmailDomain ?? "").Trim().ToLower().TrimStart('@');
+    var email = (x.Email ?? "").Trim().ToLower();
+    if (string.IsNullOrWhiteSpace(x.Name)) return Bad("Enter your name");
+    if (!email.Contains('@')) return Bad("Enter a valid email");
+    if (domain != "" && !email.EndsWith("@" + domain)) return Bad($"The admin email must end with @{domain}");
+    if ((x.Password ?? "").Length < 8) return Bad("Password needs 8 or more characters");
+    if (await db.Users.AnyAsync(u => u.Email == email)) return Bad("Email already used");
     await using var tx = await db.Database.BeginTransactionAsync();
-    var o = new Organization { Name = uni, EmailDomain = x.EmailDomain.Trim().ToLower().TrimStart('@'), InviteCode = NewCode() };
+    var o = new Organization { Name = uni, EmailDomain = domain, InviteCode = NewCode() }; // IsApproved = false → request
     db.Add(o); await db.SaveChangesAsync();
-    var result = await CreateUser(db, new NewUser(x.Name, x.Email, x.Password), "Admin", o.Id);
-    if (result is IStatusCodeHttpResult { StatusCode: 200 }) await tx.CommitAsync();
-    return result;
+    var u = new User { OrgId = o.Id, Name = x.Name.Trim(), Email = email, Role = "Admin", Status = "Approved", CreatedAt = DateTime.Now };
+    u.PasswordHash = hasher.HashPassword(u, x.Password);
+    db.Add(u); await db.SaveChangesAsync();
+    var super = await db.Users.FirstOrDefaultAsync(s => s.Role == "SuperAdmin");
+    if (super is not null) Notify(db, super.Id, $"University request: {uni} ({email})");
+    await db.SaveChangesAsync();
+    await tx.CommitAsync();
+    return Results.Ok(new { status = "Pending", university = uni, adminEmail = email, message = $"Request sent. {uni} gets access once the super admin approves it." });
 });
 app.MapPost("/api/auth/login", async (Db db, Login x) =>
 {
@@ -201,18 +253,45 @@ app.MapPost("/api/auth/status", async (Db db, StatusCheck x) =>
 });
 // Super admin: organizations, their admins, event approval
 var sup = app.MapGroup("/api/super").RequireAuthorization(p => p.RequireRole("SuperAdmin"));
-sup.MapPost("/organizations", async (Db db, Named x) => { var o = new Organization { Name = x.Name, EmailDomain = (x.EmailDomain ?? "").Trim().ToLower().TrimStart('@'), IsApproved = true, InviteCode = NewCode() }; db.Add(o); await db.SaveChangesAsync(); return o; });
+sup.MapPost("/organizations", async (Db db, Named x) =>
+{
+    var name = x.Name.Trim();
+    if (name == "" || await db.Organizations.AnyAsync(o => o.Name.ToLower() == name.ToLower())) return Bad("University name is empty or already registered");
+    var o = new Organization { Name = name, EmailDomain = (x.EmailDomain ?? "").Trim().ToLower().TrimStart('@'), IsApproved = true, InviteCode = NewCode() };
+    db.Add(o); await db.SaveChangesAsync();
+    var (email, pass, err) = await AllotAdmin(db, o, null, null, null);
+    if (err != null) return Bad(err);
+    return Results.Ok(new { o.Id, o.Name, o.EmailDomain, admin = new { email, password = pass } });
+});
 sup.MapPost("/organizations/{orgId:int}/invite-code", async (Db db, int orgId) =>
 {
     var code = NewCode();
     return await db.Organizations.Where(o => o.Id == orgId).ExecuteUpdateAsync(s => s.SetProperty(o => o.InviteCode, code)) == 1 ? Results.Ok(new { code }) : Results.NotFound();
 });
-sup.MapPost("/organizations/{orgId:int}/admins", async (Db db, int orgId, NewUser x) =>
-    await db.Organizations.AnyAsync(o => o.Id == orgId) ? await CreateUser(db, x, "Admin", orgId) : Results.NotFound());
-sup.MapPost("/organizations/{orgId:int}/{action:regex(^(approve|suspend)$)}", async (Db db, int orgId, string action) =>
+sup.MapPost("/organizations/{orgId:int}/admins", async (Db db, int orgId, AdminGen x) =>
 {
-    var approved = action == "approve";
-    return await db.Organizations.Where(o => o.Id == orgId).ExecuteUpdateAsync(s => s.SetProperty(o => o.IsApproved, approved)) == 1 ? Results.Ok() : Results.NotFound();
+    var o = await db.Organizations.FindAsync(orgId);
+    if (o is null) return Results.NotFound();
+    var (email, pass, err) = await AllotAdmin(db, o, x.Name, x.Email, x.Password);
+    return err != null ? Bad(err) : Results.Ok(new { email, password = pass });
+});
+sup.MapPost("/organizations/{orgId:int}/{action:regex(^(approve|suspend|reject)$)}", async (Db db, int orgId, string action) =>
+{
+    var o = await db.Organizations.FindAsync(orgId);
+    if (o is null) return Results.NotFound();
+    if (action == "reject")
+    {
+        var admins = await db.Users.Where(u => u.OrgId == orgId && u.Role == "Admin").ToListAsync();
+        var ids = admins.Select(a => a.Id).ToList();
+        db.Notifications.RemoveRange(db.Notifications.Where(n => ids.Contains(n.UserId)));
+        db.Users.RemoveRange(admins);
+        db.Remove(o);
+        await db.SaveChangesAsync();
+        return Results.Ok();
+    }
+    o.IsApproved = action == "approve";
+    await db.SaveChangesAsync();
+    return Results.Ok();
 });
 sup.MapPost("/organizations/{orgId:int}/events", async (Db db, int orgId, EventInput x) =>
     await db.Organizations.AnyAsync(o => o.Id == orgId) ? await NewEvent(db, orgId, x) : Results.NotFound());
@@ -254,12 +333,58 @@ admin.MapPost("/requests/{id:int}/{action:regex(^(approve|reject)$)}", async (Db
     if (u is null) return Results.NotFound();
     if (u.Status == "Approved") return Bad("This request was already approved");
     var approve = action == "approve";
-    if (!approve && string.IsNullOrWhiteSpace(x?.Reason)) return Bad("Give a reason for rejection");
+    var reason = x?.Reason?.Trim() ?? "";
+    if (!approve && reason == "") return Bad("Give a reason for rejection");
     u.Status = approve ? "Approved" : "Rejected";
-    u.RejectReason = approve ? "" : x!.Reason.Trim();
+    u.RejectReason = approve ? "" : reason;
     Notify(db, u.Id, approve ? "Your account was approved. You can now open EventFlow." : $"Your account request was declined. {u.RejectReason}");
     await db.SaveChangesAsync();
     return Results.Ok(new { u.Id, u.Status });
+});
+
+// University admin enrolls students directly (status Approved from the start)
+admin.MapPost("/students", async (Db db, ClaimsPrincipal p, EnrollStudent x) =>
+{
+    if (!p.IsInRole("Admin")) return Bad("Only a university admin can enroll students");
+    var org = Org(p);
+    var uni = await db.Organizations.FindAsync(org);
+    if (uni is null) return Results.NotFound();
+    var email = (x.Email ?? "").Trim().ToLower();
+    if (!email.Contains('@')) return Bad("Enter a valid university email");
+    if (uni.EmailDomain != "" && !email.EndsWith("@" + uni.EmailDomain)) return Bad($"Students must use a @{uni.EmailDomain} address");
+    if (string.IsNullOrWhiteSpace(x.Name)) return Bad("Enter the student's full name");
+    if (string.IsNullOrWhiteSpace(x.RegNo)) return Bad("Enter the registration number");
+    if (await db.Users.AnyAsync(u => u.Email == email)) return Bad("Email already used");
+    var pass = string.IsNullOrWhiteSpace(x.Password) ? GenPassword() : x.Password;
+    if (pass.Length < 8) return Bad("Password needs 8 or more characters");
+    var u = new User { OrgId = org, Name = x.Name.Trim(), Email = email, Role = "Student", Department = (x.Department ?? "").Trim(), RegNo = x.RegNo.Trim(), Program = (x.Program ?? "").Trim(), Status = "Approved", CreatedAt = DateTime.Now };
+    u.PasswordHash = hasher.HashPassword(u, pass);
+    db.Add(u); await db.SaveChangesAsync();
+    Notify(db, u.Id, $"You have been enrolled at {uni.Name}.");
+    await db.SaveChangesAsync();
+    return Results.Ok(new { u.Id, u.Name, u.Email, u.Status, password = pass });
+});
+
+admin.MapGet("/competitions", async (Db db, ClaimsPrincipal p) =>
+{
+    var org = Org(p); var all = p.IsInRole("SuperAdmin");
+    return await (from c in db.Competitions
+                  join e in db.Events on c.EventId equals e.Id
+                  where all || e.OrgId == org
+                  orderby c.Date
+                  select new { c.Id, c.EventId, EventTitle = e.Title, c.Title, c.MinMembers, c.MaxMembers, c.FeePerPerson, c.Date, c.DurationMinutes }).ToListAsync();
+});
+admin.MapDelete("/competitions/{id:int}", async (Db db, ClaimsPrincipal p, int id) =>
+{
+    var org = Org(p); var all = p.IsInRole("SuperAdmin");
+    var c = await (from x in db.Competitions join e in db.Events on x.EventId equals e.Id
+                   where x.Id == id && (all || e.OrgId == org) select x).FirstOrDefaultAsync();
+    if (c is null) return Results.NotFound();
+    var teamIds = await db.Teams.Where(t => t.CompetitionId == id).Select(t => t.Id).ToListAsync();
+    await db.TeamMembers.Where(m => teamIds.Contains(m.TeamId)).ExecuteDeleteAsync();
+    await db.Teams.Where(t => t.CompetitionId == id).ExecuteDeleteAsync();
+    db.Remove(c); await db.SaveChangesAsync();
+    return Results.NoContent();
 });
 
 admin.MapGet("/university", (Db db, ClaimsPrincipal p) => { var org = Org(p); return db.Organizations.Where(o => o.Id == org).Select(o => new { o.Name, o.EmailDomain, o.InviteCode }).FirstOrDefaultAsync(); }).RequireAuthorization(p => p.RequireRole("Admin"));
@@ -503,12 +628,30 @@ st.MapGet("/me", async (Db db, ClaimsPrincipal p) =>
         Notifications = await db.Notifications.Where(n => n.UserId == uid).OrderByDescending(n => n.CreatedAt).ToListAsync()
     };
 });
+sup.MapGet("/requests", async (Db db) =>
+    await (from o in db.Organizations
+           where !o.IsApproved
+           let a = db.Users.FirstOrDefault(u => u.OrgId == o.Id && u.Role == "Admin")
+           select new { o.Id, o.Name, o.EmailDomain, AdminEmail = a != null ? a.Email : "", AdminName = a != null ? a.Name : "" }).ToListAsync());
+
+sup.MapGet("/users", async (Db db) =>
+{
+    var orgs = await db.Organizations.ToDictionaryAsync(o => o.Id, o => o.Name);
+    var users = await db.Users.OrderByDescending(u => u.CreatedAt).ToListAsync();
+    return users.Select(u => new { u.Id, u.Name, u.Email, u.Role, u.Status, u.RegNo, University = u.OrgId is int oid && orgs.ContainsKey(oid) ? orgs[oid] : null, u.CreatedAt }).ToList();
+});
+
 sup.MapGet("/organizations", async (Db db) =>
 {
     var list = await db.Organizations.ToListAsync();
     var counts = await db.Users.Where(u => u.Role == "Student").GroupBy(u => u.OrgId).Select(g => new { g.Key, N = g.Count() }).ToListAsync();
     var map = counts.Where(c => c.Key != null).ToDictionary(c => c.Key!.Value, c => c.N);
-    foreach (var o in list) o.Students = map.TryGetValue(o.Id, out var n) ? n : 0;
+    var adminEmails = await db.Users.Where(u => u.Role == "Admin" && u.OrgId != null).ToListAsync();
+    foreach (var o in list)
+    {
+        o.Students = map.TryGetValue(o.Id, out var n) ? n : 0;
+        o.Admins = adminEmails.Where(a => a.OrgId == o.Id).Select(a => a.Email).ToList();
+    }
     return list;
 });
 ev.MapGet("/details", async (Db db, int eventId) =>
@@ -536,6 +679,8 @@ record ReviewInput(bool Approve, string Remarks);
 record NewUser(string Name, string Email, string Password);
 record Login(string Email, string Password);
 record Named(string Name, string? EmailDomain = null);
+record AdminGen(string? Name = null, string? Email = null, string? Password = null);
+record EnrollStudent(string? Name = null, string? Email = null, string? RegNo = null, string? Department = null, string? Program = null, string? Password = null);
 record EventInput(string Title, string Department, string FocalPerson, string Description, string Venue, DateTime Start, DateTime End, DateTime Deadline, int Limit, int VolunteersNeeded, string? Category = null, decimal Fee = 0);
 record CompetitionInput(string Title, int MinMembers, int MaxMembers, decimal FeePerPerson, DateTime Date, int DurationMinutes);
 record TeamInput(string Name, List<string> MemberEmails);

@@ -50,7 +50,13 @@ public class LoginPage : ContentPage
 
         async Task LogIn()
         {
-            await Api.Login(email.Text ?? "", password.Text ?? "");
+            try { await Api.Login(email.Text ?? "", password.Text ?? ""); }
+            catch (PendingLogin)
+            {
+                Api.PendingPassword = password.Text ?? "";
+                await Navigation.PushAsync(new PendingPage(email.Text ?? ""));
+                return;
+            }
             password.Text = "";
             await Navigation.PushAsync(Api.Role switch { "SuperAdmin" => (Page)new UniversitiesPage(), "Admin" or "Focal" => new AdminEventsPage(), _ => new EventsPage() });
         }
@@ -110,6 +116,7 @@ public class EventsPage : ContentPage
         };
         Content = list;
         ToolbarItems.Add(new ToolbarItem("My activity", null, async () => await Navigation.PushAsync(new MinePage())));
+        ToolbarItems.Add(new ToolbarItem("Profile", null, async () => await Navigation.PushAsync(new ProfilePage())));
     }
 
     protected override async void OnAppearing()
@@ -165,5 +172,176 @@ public class EventPage : ContentPage
     {
         base.OnAppearing();
         await Theme.Safe(this, Refresh);
+    }
+}
+
+
+/// <summary>Screen 2 of signup: "You're almost in!" — 3-step progress + live status polling.</summary>
+public class PendingPage : ContentPage
+{
+    readonly string email;
+    readonly Label university = Theme.Text("…", 17, true);
+    readonly Label submitted = Theme.Text("", 14);
+    readonly Label state;
+    readonly Label note = Theme.Text("Checking for updates…", 13);
+
+    public PendingPage(string email)
+    {
+        this.email = email;
+        Title = "Pending approval";
+        BackgroundColor = Theme.Paper;
+        state = Theme.Text("Pending", 15, true);
+        state.TextColor = Color.FromArgb("#B45309");
+
+        static Label Step(string text, bool done, bool now) => new()
+        {
+            Text = (done ? "✓  " : now ? "•  " : "○  ") + text,
+            FontSize = 15,
+            TextColor = done ? Color.FromArgb("#0F9D58") : now ? Theme.Ink : Colors.Gray
+        };
+
+        Content = new ScrollView
+        {
+            Content = new VerticalStackLayout
+            {
+                Padding = 24, Spacing = 12, MaximumWidthRequest = 420,
+                Children =
+                {
+                    Theme.Text("You're almost in!", 26, true),
+                    Theme.Text("Your account request has been sent to your university administrator."),
+                    new Border
+                    {
+                        Padding = 16, StrokeThickness = 1,
+                        StrokeShape = new RoundRectangle { CornerRadius = 14 },
+                        BackgroundColor = Colors.White,
+                        Content = new VerticalStackLayout
+                        {
+                            Spacing = 6,
+                            Children =
+                            {
+                                new Label { Text = "UNIVERSITY", FontSize = 11, FontAttributes = FontAttributes.Bold, TextColor = Colors.Gray },
+                                university, submitted, state,
+                                new Label { Text = $"Student · {email}", FontSize = 13, TextColor = Colors.Gray }
+                            }
+                        }
+                    },
+                    new Border
+                    {
+                        Padding = 16, Margin = new Thickness(0, 4, 0, 0), StrokeThickness = 1,
+                        StrokeShape = new RoundRectangle { CornerRadius = 14 },
+                        BackgroundColor = Colors.White,
+                        Content = new VerticalStackLayout
+                        {
+                            Spacing = 10,
+                            Children =
+                            {
+                                new Label { Text = "REGISTRATION PROGRESS", FontSize = 11, FontAttributes = FontAttributes.Bold, TextColor = Colors.Gray },
+                                Step("Account created", true, false),
+                                Step("Admin reviewing request", false, true),
+                                Step("Account approved", false, false)
+                            }
+                        }
+                    },
+                    note,
+                    Theme.Action("Check status", Check),
+                    Theme.Action("Back to login", async () =>
+                    {
+                        Api.PendingEmail = "";
+                        await Navigation.PopAsync();
+                    })
+                }
+            }
+        };
+    }
+
+    async Task Check()
+    {
+        var info = await Api.Status(email);
+        university.Text = string.IsNullOrWhiteSpace(info.University) ? "Your university" : info.University;
+        submitted.Text = $"Submitted {info.CreatedAt:dd MMMM yyyy}";
+        switch (info.Status)
+        {
+            case "Approved":
+                state.Text = "Approved"; state.TextColor = Color.FromArgb("#0F9D58");
+                note.Text = "Your account was approved - logging you in…";
+                await Api.Login(email, Api.PendingPassword);
+                await Navigation.PushAsync(new EventsPage());
+                return;
+            case "Rejected":
+                state.Text = "Rejected"; state.TextColor = Color.FromArgb("#DC2626");
+                note.Text = string.IsNullOrWhiteSpace(info.Reason)
+                    ? "Your request was declined by your university admin."
+                    : "Declined: " + info.Reason;
+                return;
+            default:
+                state.Text = "Pending"; state.TextColor = Color.FromArgb("#B45309");
+                note.Text = "Still waiting for your administrator.";
+                return;
+        }
+    }
+
+    protected override async void OnAppearing()
+    {
+        base.OnAppearing();
+        await Theme.Safe(this, async () =>
+        {
+            var info = await Api.Status(email);
+            university.Text = string.IsNullOrWhiteSpace(info.University) ? "Your university" : info.University;
+            submitted.Text = $"Submitted {info.CreatedAt:dd MMMM yyyy}";
+            if (info.Status == "Approved")
+            {
+                await Api.Login(email, Api.PendingPassword);
+                await Navigation.PushAsync(new EventsPage());
+            }
+            else if (info.Status == "Rejected")
+            {
+                state.Text = "Rejected"; state.TextColor = Color.FromArgb("#DC2626");
+                note.Text = string.IsNullOrWhiteSpace(info.Reason)
+                    ? "Your request was declined."
+                    : "Declined: " + info.Reason;
+            }
+        });
+    }
+}
+
+/// <summary>Student profile: who you are, your university, sign out.</summary>
+public class ProfilePage : ContentPage
+{
+    public ProfilePage()
+    {
+        Title = "Profile";
+        BackgroundColor = Theme.Paper;
+        Content = new ScrollView
+        {
+            Content = new VerticalStackLayout
+            {
+                Padding = 24, Spacing = 12, MaximumWidthRequest = 420,
+                Children =
+                {
+                    new Border
+                    {
+                        Padding = 18, StrokeThickness = 1,
+                        StrokeShape = new RoundRectangle { CornerRadius = 16 },
+                        BackgroundColor = Colors.White,
+                        Content = new VerticalStackLayout
+                        {
+                            Spacing = 6,
+                            Children =
+                            {
+                                Theme.Text(Api.Name == "" ? "Student" : Api.Name, 22, true),
+                                Theme.Text(Api.Email, 15),
+                                Theme.Text(string.IsNullOrWhiteSpace(Api.University) ? "Your university" : Api.University, 15),
+                                new Label { Text = "Student account · approved", FontSize = 13, TextColor = Colors.Gray }
+                            }
+                        }
+                    },
+                    Theme.Action("Sign out", async () =>
+                    {
+                        Api.Logout();
+                        await Navigation.PopToRootAsync();
+                    })
+                }
+            }
+        };
     }
 }
