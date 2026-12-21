@@ -121,6 +121,8 @@ address.
 | `GET` | `/api/admin/competitions` | Competitions per event (team contests) |
 | `DELETE` | `/api/admin/competitions/{id}` | Remove a competition and its teams |
 
+| `GET` | `/health` | Liveness probe for hosting/monitoring (no auth) |
+
 `User` carries `RegNo`, `Program`, `Status`, `CreatedAt`, `RejectReason`;
 `Event` carries `Category` and `Fee`.
 Migrations: `StudentApproval` and `EventCategoryFee` (2026-12-20).
@@ -148,6 +150,24 @@ that registered themselves), and Users (searchable list of every account).
 
 Students get an event-discovery look, admins get a management dashboard — one
 navy-and-lavender identity, different layouts per role.
+
+## Production hardening
+
+Out of the box, the API ships with:
+
+- **Rate limiting** — the public auth endpoints (`login`, `signup`,
+  `register-university`) allow 60 requests/min/IP and answer `429` with a
+  friendly JSON error.
+- **Security headers** — `X-Content-Type-Options`, `X-Frame-Options`,
+  `Referrer-Policy`, `Permissions-Policy` on every response.
+- **JSON errors everywhere** — unhandled exceptions on `/api/*` return
+  `{"error":"…"}` (details go to the server log), unknown API routes return a
+  JSON 404 instead of an empty page.
+- **Fresh assets** — static files are served with `Cache-Control: no-cache`
+  so users never see a stale client after an update.
+- **Health probe** — `GET /health` for uptime checks.
+- **Boot splash + line-icon UI** — no emoji anywhere; every icon is an inline
+  SVG line icon, navbar is a sticky glass bar with scroll shadow.
 
 ## Design tokens
 

@@ -1,4 +1,5 @@
 ﻿using System.Data;
+using System.Threading.RateLimiting;
 using System.Security.Cryptography;
 using System.Security.Claims;
 using System.Text;
@@ -19,6 +20,19 @@ b.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBeare
     o.TokenValidationParameters = new() { IssuerSigningKey = key, ValidateIssuer = false, ValidateAudience = false, RoleClaimType = "role" };
 });
 b.Services.AddAuthorization();
+// Brute-force / spam protection for the public auth endpoints (60 attempts/min/IP).
+b.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.OnRejected = async (ctx, token) =>
+    {
+        ctx.HttpContext.Response.ContentType = "application/json";
+        await ctx.HttpContext.Response.WriteAsync("{\"error\":\"Too many requests — wait a minute and try again.\"}", token);
+    };
+    o.AddPolicy("auth", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        $"auth:{ctx.Connection.RemoteIpAddress}",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+});
 var app = b.Build();
 
 using (var s = app.Services.CreateScope())
@@ -76,8 +90,41 @@ using (var s = app.Services.CreateScope())
         db.SaveChanges();
     }
 }
+// ---------- production hardening ----------
+// Security headers. No CSP on purpose: the web client uses inline handlers/styles.
+app.Use(async (ctx, next) =>
+{
+    ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    ctx.Response.Headers["X-Frame-Options"] = "DENY";
+    ctx.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    ctx.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+    try { await next(); }
+    catch (Exception ex) when (ctx.Request.Path.StartsWithSegments("/api") && !ctx.Response.HasStarted)
+    {
+        Console.Error.WriteLine($"[error] {ctx.Request.Method} {ctx.Request.Path}: {ex}");
+        ctx.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        ctx.Response.ContentType = "application/json";
+        await ctx.Response.WriteAsync("{\"error\":\"Something went wrong on the server.\"}");
+    }
+});
+// Friendly JSON 404s for unknown API routes (the SPA uses hash routing).
+app.UseStatusCodePages(async ctx =>
+{
+    var r = ctx.HttpContext;
+    if (r.Response.StatusCode == StatusCodes.Status404NotFound && r.Request.Path.StartsWithSegments("/api"))
+    {
+        r.Response.ContentType = "application/json";
+        await r.Response.WriteAsync("{\"error\":\"Not found\"}");
+    }
+});
+app.UseRateLimiter();
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    // No asset hashing in this project — always revalidate so users never see stale files.
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache"
+});
+app.MapGet("/health", () => Results.Ok(new { status = "ok", utc = DateTime.UtcNow }));
 app.UseAuthentication();
 app.UseAuthorization();
 // A suspended or unapproved university loses access at once
@@ -197,7 +244,7 @@ app.MapPost("/api/auth/signup", async (Db db, StudentSignup x) =>
     Notify(db, u.Id, $"Your registration request was sent to {uni.Name}.");
     await db.SaveChangesAsync();
     return Results.Ok(new { u.Id, u.Name, u.Email, u.Role, u.Status, university = uni.Name, u.CreatedAt });
-});
+}).RequireRateLimiting("auth");
 // A university can request registration; it stays invisible to students
 // until the super admin approves it (see /api/super/requests).
 app.MapPost("/api/auth/register-university", async (Db db, UniversitySignup x) =>
@@ -222,7 +269,7 @@ app.MapPost("/api/auth/register-university", async (Db db, UniversitySignup x) =
     await db.SaveChangesAsync();
     await tx.CommitAsync();
     return Results.Ok(new { status = "Pending", university = uni, adminEmail = email, message = $"Request sent. {uni} gets access once the super admin approves it." });
-});
+}).RequireRateLimiting("auth");
 app.MapPost("/api/auth/login", async (Db db, Login x) =>
 {
     var u = await db.Users.FirstOrDefaultAsync(u => u.Email == x.Email.Trim().ToLower());
@@ -241,7 +288,7 @@ app.MapPost("/api/auth/login", async (Db db, Login x) =>
     });
     var uni = u.OrgId is int oid ? await db.Organizations.Where(o => o.Id == oid).Select(o => o.Name).FirstOrDefaultAsync() : null;
     return Results.Ok(new { token, u.Role, u.Name, u.Email, status = u.Status, university = uni, u.Department, u.Program, u.RegNo });
-});
+}).RequireRateLimiting("auth");
 
 // The pending screen polls this so the student sees approval without logging out.
 app.MapPost("/api/auth/status", async (Db db, StatusCheck x) =>
