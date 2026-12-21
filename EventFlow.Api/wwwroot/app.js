@@ -64,13 +64,13 @@ const money = n => 'Rs. ' + Number(n || 0).toLocaleString();
 const daysLeft = v => Math.max(0, Math.ceil((D(v) - Date.now()) / 86400000));
 
 const CATS = [
-  { name: 'All', icon: '✦' },
-  { name: 'Workshops', icon: '🛠' },
-  { name: 'Seminars', icon: '🎤' },
-  { name: 'Competitions', icon: '🏆' },
-  { name: 'Sports', icon: '⚽' },
-  { name: 'Social', icon: '🎉' },
-  { name: 'Conferences', icon: '🏛' }
+  { name: 'All', icon: 'grid' },
+  { name: 'Workshops', icon: 'wrench' },
+  { name: 'Seminars', icon: 'mic' },
+  { name: 'Competitions', icon: 'trophy' },
+  { name: 'Sports', icon: 'ball' },
+  { name: 'Social', icon: 'smile' },
+  { name: 'Conferences', icon: 'building' }
 ];
 
 const DEPARTMENTS = ['Computer Science', 'Electrical Engineering', 'Mechanical Engineering', 'Business Administration', 'Mathematics', 'Physics', 'Media Studies', 'Law'];
@@ -106,7 +106,20 @@ const ICONS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
-  trophy: '<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 3M17 6h3a3 3 0 0 1-3 3"/><path d="M12 14v3M9 20h6"/>'
+  trophy: '<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 3M17 6h3a3 3 0 0 1-3 3"/><path d="M12 14v3M9 20h6"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+  mic: '<path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v4M8 23h8"/>',
+  ball: '<circle cx="12" cy="12" r="9"/><path d="m12 7.5 3.2 2.3-1.2 3.7h-4l-1.2-3.7z"/><path d="M12 3v4.5M4.6 9.6l3.4 2.7M19.4 9.6l-3.4 2.7M7 20l1.9-3.5M17 20l-1.9-3.5"/>',
+  smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14a4.5 4.5 0 0 0 7 0"/><circle cx="9" cy="10" r=".8" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r=".8" fill="currentColor" stroke="none"/>',
+  building: '<rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M10 21v-4h4v4"/>',
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13l3.5 7v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/>',
+  'check-circle': '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/>',
+  cap: '<path d="M2 9.5 12 5l10 4.5-10 4.5z"/><path d="M6 11.5V16c0 1.6 2.7 3 6 3s6-1.4 6-3v-4.5"/><path d="M22 9.5V15"/>',
+  school: '<path d="M3 21h18"/><path d="M5 21V9l7-5 7 5v12"/><path d="M9.5 21v-5.5h5V21"/><path d="M12 4V2"/>',
+  alert: '<path d="M12 3 2.5 20h19z"/><path d="M12 10v4"/><circle cx="12" cy="17" r=".8" fill="currentColor" stroke="none"/>',
+  star: '<path d="m12 3 2.7 5.5 6 .9-4.3 4.2 1 6-5.4-2.9-5.4 2.9 1-6L3.3 9.4l6-.9z"/>',
+  'user-check': '<circle cx="9" cy="8" r="3.5"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="m16.5 11.5 2 2 4-4"/>'
 };
 const ic = (name, size = 18) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
@@ -187,7 +200,7 @@ async function render() {
     // Nothing fails silently any more — the user always sees what broke.
     console.error('Render failed:', e);
     app.innerHTML = `<div class="narrow"><div class="empty" style="margin-top:70px">
-      <div class="ic">⚠</div>
+      <div class="ic">${ic('alert', 30)}</div>
       <h3>Something went wrong</h3>
       <p class="small">${esc(e.message || 'Unexpected error')}</p>
       <div class="btn-row" style="justify-content:center;margin-top:16px">
@@ -234,7 +247,7 @@ async function renderRegisterUni() {
     const email = g('ru-email').toLowerCase(), domain = g('ru-domain').toLowerCase().replace(/^@/, '');
     const password = $('#ru-pass').value;
     if (!name || !adminName || !email || !domain || password.length < 8)
-      { err.innerHTML = '<div class="err">⚠ Fill every field — password needs at least 8 characters.</div>'; return; }
+      { err.innerHTML = '<div class="err">Fill every field — password needs at least 8 characters.</div>'; return; }
     btn.disabled = true; btn.textContent = 'Submitting…';
     try {
       const r = await api('auth/register-university', { name, adminName, email, emailDomain: domain, password });
@@ -245,7 +258,7 @@ async function renderRegisterUni() {
         onConfirm: async () => { location.hash = 'login'; await render(); }
       });
     } catch (e) {
-      err.innerHTML = `<div class="err">⚠ ${esc(e.message)}</div>`;
+      err.innerHTML = `<div class="err">${esc(e.message)}</div>`;
       btn.disabled = false; btn.textContent = 'Submit registration request';
     }
   };
@@ -330,7 +343,7 @@ function renderLogin() {
       go('home');
     } catch (e) {
       console.error('Login failed:', e);
-      err.innerHTML = `<div class="err">⚠ ${esc(e.message)}</div>`;
+      err.innerHTML = `<div class="err">${esc(e.message)}</div>`;
     } finally {
       btn.disabled = false; btn.textContent = 'Log in';
     }
@@ -394,11 +407,11 @@ function renderSignupStep1() {
     d.name = $('#name').value.trim(); d.email = $('#email').value.trim().toLowerCase();
     d.regNo = $('#regNo').value.trim(); d.password = $('#password').value; d.confirm = $('#confirm').value;
     const err = $('#err');
-    if (!d.name) return (err.innerHTML = '<div class="err">⚠ Enter your full name.</div>');
-    if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(d.email)) return (err.innerHTML = '<div class="err">⚠ Enter a valid university email.</div>');
-    if (!d.regNo) return (err.innerHTML = '<div class="err">⚠ Enter your registration number.</div>');
-    if (d.password.length < 8) return (err.innerHTML = '<div class="err">⚠ Password needs 8 or more characters.</div>');
-    if (d.password !== d.confirm) return (err.innerHTML = '<div class="err">⚠ Passwords do not match.</div>');
+    if (!d.name) return (err.innerHTML = '<div class="err">Enter your full name.</div>');
+    if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(d.email)) return (err.innerHTML = '<div class="err">Enter a valid university email.</div>');
+    if (!d.regNo) return (err.innerHTML = '<div class="err">Enter your registration number.</div>');
+    if (d.password.length < 8) return (err.innerHTML = '<div class="err">Password needs 8 or more characters.</div>');
+    if (d.password !== d.confirm) return (err.innerHTML = '<div class="err">Passwords do not match.</div>');
 
     const btn = $('#next'); btn.disabled = true; btn.textContent = 'Checking your university…';
     try {
@@ -406,14 +419,14 @@ function renderSignupStep1() {
       d.domain = r.domain || d.domain;
       if (!r.identified) {
         btn.disabled = false; btn.innerHTML = 'Continue →';
-        return (err.innerHTML = `<div class="err">⚠ We could not find a university for <b>${esc(d.domain)}</b>. Use your official campus email, or ask your admin to add the domain.</div>`);
+        return (err.innerHTML = `<div class="err">We could not find a university for <b>${esc(d.domain)}</b>. Use your official campus email, or ask your admin to add the domain.</div>`);
       }
       d.universityId = r.universityId; d.university = r.university; d.campus = r.campus; d.domain = r.domain;
       d.step = 2;
       renderSignupStep2();
     } catch (e) {
       btn.disabled = false; btn.innerHTML = 'Continue →';
-      err.innerHTML = `<div class="err">⚠ ${esc(e.message)}</div>`;
+      err.innerHTML = `<div class="err">${esc(e.message)}</div>`;
     }
   };
 }
@@ -431,7 +444,7 @@ function renderSignupStep2() {
       <div style="flex:1">
         <div style="font-family:Poppins;font-weight:600;font-size:17px;color:var(--navy)">${esc(d.university)}</div>
         <div class="small muted">${esc(d.campus || 'Main campus')}</div>
-        <div class="match mt-s">✓ University matched · @${esc(d.domain)}</div>
+        <div class="match mt-s">${ic('check', 13)} University matched · @${esc(d.domain)}</div>
       </div>
     </div>
 
@@ -477,7 +490,7 @@ function renderSignupStep2() {
       renderPending(r);
     } catch (e) {
       btn.disabled = false; btn.textContent = 'Submit registration request';
-      $('#err').innerHTML = `<div class="err">⚠ ${esc(e.message)}</div>`;
+      $('#err').innerHTML = `<div class="err">${esc(e.message)}</div>`;
     }
   };
 }
@@ -519,7 +532,7 @@ async function renderPending(seedData) {
       <div class="card mt" style="text-align:left">
         <div class="tiny muted" style="text-transform:uppercase;letter-spacing:.06em;margin-bottom:12px">Registration progress</div>
         <ul class="progress-list" style="margin-top:0">
-          <li><span class="tick done">✓</span><div><div class="t">Account created</div><div class="s">Completed</div></div></li>
+          <li><span class="tick done">${ic('check', 14)}</span><div><div class="t">Account created</div><div class="s">Completed</div></div></li>
           <li><span class="tick now"></span><div><div class="t">Admin reviewing request</div><div class="s">In progress — usually within a day</div></div></li>
           <li><span class="tick">3</span><div><div class="t">Account approved</div><div class="s">Waiting</div></div></li>
         </ul>
@@ -697,7 +710,7 @@ async function studentHome() {
     <div class="featured" onclick="openEvent(${featured.id})">
       <div class="glow" style="width:340px;height:340px;right:-90px;top:-140px;background:rgba(238,242,255,.16)"></div>
       <div class="glow" style="width:220px;height:220px;left:-70px;bottom:-110px;background:rgba(129,140,248,.4)"></div>
-      <span class="tag">★ Featured · ${esc(featured.category || 'Event')}</span>
+      <span class="tag">${ic('star', 13)} Featured · ${esc(featured.category || 'Event')}</span>
       <h2 style="font-size:27px">${esc(featured.title)}</h2>
       <div class="meta">
         <span>${ic('calendar', 15)} ${esc(fmtDay(featured.start))}</span>
@@ -711,7 +724,7 @@ async function studentHome() {
     <div class="cats">
       ${CATS.map(c => `
         <div class="cat ${S.category === c.name ? 'on' : ''}" onclick="setCategory('${c.name}')">
-          <div class="ci">${c.icon}</div><span>${c.name}</span>
+          <div class="ci">${ic(c.icon, 17)}</div><span>${c.name}</span>
         </div>`).join('')}
     </div>
 
@@ -721,12 +734,12 @@ async function studentHome() {
     </div>
     ${filtered.length
       ? `<div class="hscroll">${filtered.map(eventCard).join('')}</div>`
-      : emptyState('📭', 'Nothing in this category yet', 'Try another category — new events are added every week.')}
+      : emptyState(ic('inbox', 30), 'Nothing in this category yet', 'Try another category — new events are added every week.')}
 
     <div class="section-head"><h2>Also coming up</h2></div>
     <div class="grid g3">
       ${rest.filter(e => S.category === 'All' || (e.category || '') === S.category).slice(0, 3).map(eventCard).join('')
-        || emptyState('📅', 'No other events', 'Check the Explore tab for the full list.')}
+        || emptyState(ic('calendar', 30), 'No other events', 'Check the Explore tab for the full list.')}
     </div>
   `);
 
@@ -752,12 +765,12 @@ async function studentExplore() {
     <div class="searchbar">${ic('search', 18)}
       <input class="input" id="q" placeholder="Find events, competitions and workshops…" value="${esc(S.query)}"></div>
     <div class="cats" style="margin-bottom:6px">
-      ${CATS.map(c => `<div class="cat ${S.category === c.name ? 'on' : ''}" onclick="setCategory('${c.name}')"><div class="ci">${c.icon}</div><span>${c.name}</span></div>`).join('')}
+      ${CATS.map(c => `<div class="cat ${S.category === c.name ? 'on' : ''}" onclick="setCategory('${c.name}')"><div class="ci">${ic(c.icon, 17)}</div><span>${c.name}</span></div>`).join('')}
     </div>
     <div class="section-head"><h2>${list.length} event${list.length === 1 ? '' : 's'}</h2>
       ${S.query || S.category !== 'All' ? `<button class="link" onclick="clearFilters()">Clear filters</button>` : ''}</div>
     ${list.length ? `<div class="grid g3">${list.map(eventCard).join('')}</div>`
-      : emptyState('🔍', 'No events match', 'Try a different search or clear the filters.', `<button class="btn btn-soft mt" onclick="clearFilters()">Clear filters</button>`)}`);
+      : emptyState(ic('search', 30), 'No events match', 'Try a different search or clear the filters.', `<button class="btn btn-soft mt" onclick="clearFilters()">Clear filters</button>`)}`);
 
   const input = $('#q');
   input.addEventListener('input', e => {
@@ -830,7 +843,7 @@ async function openEvent(id) {
             : `<button class="btn btn-primary" id="reg" ${full || closed ? 'disabled' : ''}>${full ? 'Event full' : closed ? 'Registration closed' : isFree(e) ? 'Register for free' : 'Register · ' + money(feeOf(e))}</button>`}
           <button class="btn btn-ghost" id="volunteer">Volunteer</button>
         </div>
-        ${registered ? `<div class="ok mt-s">✓ You are registered. Your pass is under <b>My Events</b>.</div>` : ''}
+        ${registered ? `<div class="ok mt-s">${ic('check', 13)} You are registered. Your pass is under <b>My Events</b>.</div>` : ''}
       </div>
 
       <div class="card">
@@ -927,7 +940,7 @@ async function studentMyEvents() {
           <div class="small" style="color:#C7D2FE">${isFree(e) ? 'Free entry' : money(feeOf(e))}</div>
         </div>
       </div>`;
-    }).join('')}</div>` : emptyState('🎟', 'No registrations yet', 'Head to Explore and grab your first seat.', `<button class="btn btn-primary mt" onclick="go('explore')">Explore events</button>`)}
+    }).join('')}</div>` : emptyState(ic('ticket', 30), 'No registrations yet', 'Head to Explore and grab your first seat.', `<button class="btn btn-primary mt" onclick="go('explore')">Explore events</button>`)}
 
     <div class="section-head"><h2>My teams</h2></div>
     ${teams.length ? `<div class="grid g2">${teams.map(t => {
@@ -950,7 +963,7 @@ async function studentMyEvents() {
           </div>` : ''}
         <div class="tiny muted mt-s">Check-in code EF-${t.eventId}-${me.userId}</div>
       </div>`;
-    }).join('')}</div>` : emptyState('👥', 'No teams yet', 'Join a competition from any event page.')}
+    }).join('')}</div>` : emptyState(ic('users', 30), 'No teams yet', 'Join a competition from any event page.')}
 
     <div class="section-head"><h2>Volunteer</h2></div>
     ${(me.applications || []).length
@@ -959,7 +972,7 @@ async function studentMyEvents() {
             <div><div class="msg">${esc(byId[a.eventId] ? byId[a.eventId].title : 'Event ' + a.eventId)}</div>
             <div class="when">Application · <span class="pill ${a.status === 'Approved' ? 'approved' : a.status === 'Rejected' ? 'rejected' : 'pending'}">${a.status}</span></div></div>
           </div>`).join('')}</div>`
-      : emptyState('🤝', 'No volunteer applications', 'Open an event and choose Volunteer.')}`);
+      : emptyState(ic('user-check', 30), 'No volunteer applications', 'Open an event and choose Volunteer.')}`);
 }
 
 window.payTeam = async id => {
@@ -991,7 +1004,7 @@ async function studentAlerts() {
     <div class="mt">
       ${notes.length
         ? group('Today', today) + group('Earlier', earlier)
-        : emptyState('🔔', 'All caught up', 'New notifications about your events will appear here.')}
+        : emptyState(ic('bell', 30), 'All caught up', 'New notifications about your events will appear here.')}
     </div>`);
 }
 
@@ -1157,7 +1170,7 @@ async function adminOverview(kind) {
             <td>${e.registered || 0}/${e.limit}</td>
           </tr>`).join('')}</tbody>
       </table>
-    </div>` : emptyState('📅', 'No upcoming events', 'Create your first event to get started.')}`);
+    </div>` : emptyState(ic('calendar', 30), 'No upcoming events', 'Create your first event to get started.')}`);
 }
 
 function requestCard(r, kind) {
@@ -1225,7 +1238,7 @@ async function adminRequests(kind) {
 
     ${list.length
       ? `<div class="grid">${list.map(r => requestCard(r, kind)).join('')}</div>`
-      : emptyState('✅', S.filter === 'Pending' ? 'No pending requests' : 'Nothing here',
+      : emptyState(ic('check-circle', 30), S.filter === 'Pending' ? 'No pending requests' : 'Nothing here',
           S.filter === 'Pending' ? 'Every student request has been handled. Nice work.' : 'Requests will show up here as students sign up.')}`);
 }
 
@@ -1309,7 +1322,7 @@ async function adminEvents(kind) {
             </td>
           </tr>`).join('')}</tbody>
       </table>
-    </div>` : emptyState('📭', 'No events yet', 'Create your first event to publish it to students.')}`);
+    </div>` : emptyState(ic('inbox', 30), 'No events yet', 'Create your first event to publish it to students.')}`);
 }
 
 window.evAct = async (id, action) => {
@@ -1383,8 +1396,8 @@ async function adminCreate(kind) {
       start: v('start'), end: v('end'), deadline: v('deadline'),
       limit: Number(v('limit')) || 100, volunteersNeeded: Number(v('volunteersNeeded')) || 0, fee: Number(v('fee')) || 0
     };
-    if (!payload.title) return ($('#err').innerHTML = '<div class="err">⚠ Give the event a title.</div>');
-    if (!payload.start || !payload.end) return ($('#err').innerHTML = '<div class="err">⚠ Set the start and end time.</div>');
+    if (!payload.title) return ($('#err').innerHTML = '<div class="err">Give the event a title.</div>');
+    if (!payload.start || !payload.end) return ($('#err').innerHTML = '<div class="err">Set the start and end time.</div>');
     const btn = $('#save'); btn.disabled = true; btn.textContent = 'Saving…';
     try {
       await api('admin/events', payload);
@@ -1392,7 +1405,7 @@ async function adminCreate(kind) {
       go('events');
     } catch (e) {
       btn.disabled = false; btn.textContent = 'Save event';
-      $('#err').innerHTML = `<div class="err">⚠ ${esc(e.message)}</div>`;
+      $('#err').innerHTML = `<div class="err">${esc(e.message)}</div>`;
     }
   };
 }
@@ -1426,7 +1439,7 @@ async function adminStudents(kind) {
             <td class="small muted">${esc(fmtDate(s.createdAt))}</td>
           </tr>`).join('')}</tbody>
       </table>
-    </div>` : emptyState('🧑‍🎓', 'No students yet', 'Students appear here as soon as they sign up and get approved.')}`);
+    </div>` : emptyState(ic('cap', 30), 'No students yet', 'Students appear here as soon as they sign up and get approved.')}`);
 }
 
 async function adminUniversities() {
@@ -1512,7 +1525,7 @@ async function adminUniRequests() {
           <button class="btn btn-danger btn-sm" onclick="uniDecision(${u.id},false,'${esc(u.name)}')">Reject</button>
         </div>
       </div>`).join('')}</div>`
-      : emptyState('🏫', 'No pending requests', 'When a university registers from the login screen (“Register your university”), it shows up here for approval.')}`);
+      : emptyState(ic('school', 30), 'No pending requests', 'When a university registers from the login screen (“Register your university”), it shows up here for approval.')}`);
 }
 
 /* ---- Users (super) ---- */
@@ -1550,7 +1563,7 @@ async function adminUsers() {
             <td class="small muted">${esc(fmtDate(u.createdAt))}</td>
           </tr>`).join('')}</tbody>
       </table>
-    </div>` : emptyState('🔍', 'No users match', 'Try another search term or role filter.')}`);
+    </div>` : emptyState(ic('search', 30), 'No users match', 'Try another search term or role filter.')}`);
   const i = $('#uq');
   i.addEventListener('input', e => {
     S.userQuery = e.target.value;
@@ -1589,7 +1602,7 @@ async function adminCompetitions() {
         </div>
         <div class="field"><label>Duration (minutes)</label><input class="input" id="c-dur" type="number" value="60" min="15"></div>
         <button class="btn btn-primary btn-block" id="c-save">Create competition</button>`
-          : `<div class="mt-s">${emptyState('🏆', 'Create an event first', 'Competitions live inside events.', `<button class="btn btn-primary mt" onclick="go('create')">Create event</button>`)}</div>`}
+          : `<div class="mt-s">${emptyState(ic('trophy', 30), 'Create an event first', 'Competitions live inside events.', `<button class="btn btn-primary mt" onclick="go('create')">Create event</button>`)}</div>`}
       </div>
       <div class="card">
         <h3>All competitions</h3>
@@ -1602,7 +1615,7 @@ async function adminCompetitions() {
             </div>
             <button class="btn btn-danger btn-sm" onclick="delComp(${c.id})">Delete</button>
           </div>`).join('')}</div>`
-          : emptyState('🏆', 'No competitions yet', 'Create one on the left — it appears on the event page with team registration.')}
+          : emptyState(ic('trophy', 30), 'No competitions yet', 'Create one on the left — it appears on the event page with team registration.')}
       </div>
     </div>`);
   const pad = n => String(n).padStart(2, '0');
@@ -1610,7 +1623,7 @@ async function adminCompetitions() {
   $('#c-date').value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   $('#c-save').onclick = async () => {
     const v = id => $('#' + id).value;
-    if (!v('c-title').trim()) { $('#cerr').innerHTML = '<div class="err">⚠ Give the competition a title.</div>'; return; }
+    if (!v('c-title').trim()) { $('#cerr').innerHTML = '<div class="err">Give the competition a title.</div>'; return; }
     const btn = $('#c-save'); btn.disabled = true;
     try {
       await api(`admin/events/${v('c-event')}/competitions`, {
@@ -1624,7 +1637,7 @@ async function adminCompetitions() {
       toast('Competition created.');
       render();
     } catch (e) {
-      $('#cerr').innerHTML = `<div class="err">⚠ ${esc(e.message)}</div>`;
+      $('#cerr').innerHTML = `<div class="err">${esc(e.message)}</div>`;
       btn.disabled = false;
     }
   };
@@ -1657,7 +1670,7 @@ async function adminParticipants() {
   const events = await api('admin/events');
   if (!events.length) {
     return void (app.innerHTML = adminShell('admin', 'participants',
-      emptyState('👥', 'No events yet', 'Create an event first — participants appear as students register.',
+      emptyState(ic('users', 30), 'No events yet', 'Create an event first — participants appear as students register.',
         `<button class="btn btn-primary mt" onclick="go('create')">Create event</button>`)));
   }
   const sel = events.some(x => x.id == S.partEvent) ? S.partEvent : events[0].id;
@@ -1695,7 +1708,7 @@ async function adminParticipants() {
           </tr>`;
         }).join('')}</tbody>
       </table>
-    </div>` : emptyState('🧑‍🎓', 'Nobody yet', 'Students, teams and volunteers appear here as they register.')}
+    </div>` : emptyState(ic('cap', 30), 'Nobody yet', 'Students, teams and volunteers appear here as they register.')}
 
     <div class="section-head"><h2>Volunteer applications</h2></div>
     ${details.applications.length ? `<div class="notes">${details.applications.map(a => {
@@ -1714,7 +1727,7 @@ async function adminParticipants() {
             <button class="btn btn-danger btn-sm" onclick="volDecide(${sel},${a.id},false)">Reject</button>` : ''}
         </div>
       </div>`;
-    }).join('')}</div>` : emptyState('🤝', 'No applications', 'Volunteer applications from students appear here for review.')}`);
+    }).join('')}</div>` : emptyState(ic('user-check', 30), 'No applications', 'Volunteer applications from students appear here for review.')}`);
   $('#p-event').onchange = e => { S.partEvent = +e.target.value; render(); };
 }
 
@@ -1846,5 +1859,11 @@ window.setCategory = setCategory;
 window.clearFilters = clearFilters;
 window.joinTeam = joinTeam;
 window.render = render;
+
+/* ------------------------------------------------- navbar scroll polish */
+addEventListener('scroll', () => {
+  const y = scrollY > 6;
+  document.querySelectorAll('.topbar').forEach(t => t.classList.toggle('scrolled', y));
+}, { passive: true });
 
 render();
