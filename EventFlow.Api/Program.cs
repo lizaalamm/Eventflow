@@ -262,7 +262,7 @@ app.MapPost("/api/auth/register-university", async (Db db, UniversitySignup x) =
     var o = new Organization { Name = uni, EmailDomain = domain, InviteCode = NewCode() }; // IsApproved = false → request
     db.Add(o); await db.SaveChangesAsync();
     var u = new User { OrgId = o.Id, Name = x.Name.Trim(), Email = email, Role = "Admin", Status = "Approved", CreatedAt = DateTime.Now };
-    u.PasswordHash = hasher.HashPassword(u, x.Password);
+    u.PasswordHash = hasher.HashPassword(u, x.Password ?? "");
     db.Add(u); await db.SaveChangesAsync();
     var super = await db.Users.FirstOrDefaultAsync(s => s.Role == "SuperAdmin");
     if (super is not null) Notify(db, super.Id, $"University request: {uni} ({email})");

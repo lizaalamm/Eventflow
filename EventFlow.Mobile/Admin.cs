@@ -30,8 +30,8 @@ public class UniversitiesPage : ContentPage
         Content = new ScrollView { Content = body };
         ToolbarItems.Add(new ToolbarItem("Requests", null, async () => await Navigation.PushAsync(new UniRequestsPage())));
         ToolbarItems.Add(new ToolbarItem("Users", null, async () => await Navigation.PushAsync(new UsersPage())));
-        ToolbarItems.Add(new ToolbarItem("New", null, AddUniversity));
-        ToolbarItems.Add(new ToolbarItem("Sign out", null, SignOut));
+        ToolbarItems.Add(new ToolbarItem("New", null, async () => await AddUniversity()));
+        ToolbarItems.Add(new ToolbarItem("Sign out", null, async () => await SignOut()));
     }
 
     async Task AddUniversity()
@@ -89,7 +89,7 @@ public class AdminEventsPage : ContentPage
         BackgroundColor = Theme.Paper;
         Content = new ScrollView { Content = body };
         ToolbarItems.Add(new ToolbarItem("Requests", null, async () => await Navigation.PushAsync(new AccessRequestsPage())));
-        ToolbarItems.Add(new ToolbarItem("Enroll", null, EnrollStudent));
+        ToolbarItems.Add(new ToolbarItem("Enroll", null, async () => await EnrollStudent()));
         ToolbarItems.Add(new ToolbarItem("Sign out", null, async () => { Api.Logout(); await Navigation.PopToRootAsync(); }));
     }
 
