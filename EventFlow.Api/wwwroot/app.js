@@ -334,6 +334,7 @@ function authShell(step, pane) {
         <path d="M0 108 C140 68 240 148 360 108 S560 68 680 108"/>
         <path d="M0 48 C100 18 200 88 320 48 S520 8 640 48"/>
       </svg>
+      <i class="spark s1"></i><i class="spark s2"></i><i class="spark s3"></i><i class="spark s4"></i><i class="spark s5"></i>
       <div class="brand" style="color:#fff">
         <div class="brand-mark" style="background:rgba(238,242,255,.18);border:1px solid rgba(255,255,255,.25)">E</div>
         <div>

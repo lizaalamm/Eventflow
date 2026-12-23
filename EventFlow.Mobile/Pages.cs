@@ -4,7 +4,8 @@ namespace EventFlow.Mobile;
 
 static class Theme
 {
-    public static readonly Color Ink = Color.FromArgb("#14325C"), Paper = Color.FromArgb("#F3F6FA"), Flag = Color.FromArgb("#F2B705");
+    public static readonly Color Ink = Color.FromArgb("#172554"), Paper = Color.FromArgb("#F8FAFC"), Flag = Color.FromArgb("#4568DC");
+    public static readonly Color Blue = Color.FromArgb("#4568DC"), Lavender = Color.FromArgb("#EEF2FF");
 
     public static Label Text(string text, double size = 15, bool bold = false) =>
         new() { Text = text, FontSize = size, TextColor = Ink, FontAttributes = bold ? FontAttributes.Bold : FontAttributes.None };
@@ -14,7 +15,7 @@ static class Theme
 
     public static Button Action(string text, Func<Task> run)
     {
-        var b = new Button { Text = text, BackgroundColor = Ink, TextColor = Colors.White, CornerRadius = 8 };
+        var b = new Button { Text = text, BackgroundColor = Ink, TextColor = Colors.White, CornerRadius = 14 };
         b.Clicked += async (_, _) =>
         {
             b.IsEnabled = false;
@@ -77,7 +78,8 @@ public class LoginPage : ContentPage
                         if (university.SelectedItem is not Uni uni) throw new Exception("Choose your university.");
                         await Api.SignUp(name.Text, email.Text, password.Text ?? "", uni.Id, invite.Text ?? "", regNo.Text);
                         await LogIn();
-                    })
+                    }),
+                    Theme.Action("Register your university", async () => await Navigation.PushAsync(new RegisterUniPage()))
                 }
             }
         };
@@ -98,6 +100,7 @@ public class EventsPage : ContentPage
             var date = Theme.Text("", 14, true);
             date.SetBinding(Label.TextProperty, nameof(EventItem.Start), stringFormat: "{0:dd\nMMM}");
             date.HorizontalTextAlignment = TextAlignment.Center;
+            date.TextColor = Colors.White;
             var title = Theme.Text("", 18, true);
             title.SetBinding(Label.TextProperty, nameof(EventItem.Title));
             var venue = Theme.Text("");
@@ -106,7 +109,7 @@ public class EventsPage : ContentPage
             var row = new Grid { ColumnDefinitions = { new(56), new(GridLength.Star) }, ColumnSpacing = 12 };
             row.Add(new ContentView { BackgroundColor = Theme.Flag, Content = date, Padding = 6, VerticalOptions = LayoutOptions.Center }, 0);
             row.Add(new VerticalStackLayout { Children = { title, venue } }, 1);
-            return new Border { Content = row, Padding = 12, Margin = new Thickness(12, 6), BackgroundColor = Colors.White, StrokeThickness = 0, StrokeShape = new RoundRectangle { CornerRadius = 10 } };
+            return new Border { Content = row, Padding = 12, Margin = new Thickness(12, 6), BackgroundColor = Colors.White, StrokeThickness = 0, StrokeShape = new RoundRectangle { CornerRadius = 14 } };
         });
         list.SelectionChanged += async (_, e) =>
         {
@@ -307,6 +310,10 @@ public class PendingPage : ContentPage
 /// <summary>Student profile: who you are, your university, sign out.</summary>
 public class ProfilePage : ContentPage
 {
+    readonly Entry currentPw = Theme.Input("Current password", true);
+    readonly Entry newPw = Theme.Input("New password (8 or more characters)", true);
+    readonly Entry repeatPw = Theme.Input("Repeat new password", true);
+
     public ProfilePage()
     {
         Title = "Profile";
@@ -331,10 +338,21 @@ public class ProfilePage : ContentPage
                                 Theme.Text(Api.Name == "" ? "Student" : Api.Name, 22, true),
                                 Theme.Text(Api.Email, 15),
                                 Theme.Text(string.IsNullOrWhiteSpace(Api.University) ? "Your university" : Api.University, 15),
-                                new Label { Text = "Student account · approved", FontSize = 13, TextColor = Colors.Gray }
+                                new Label { Text = Api.Role == "Student" ? "Student account · approved" : Api.Role + " account", FontSize = 13, TextColor = Colors.Gray }
                             }
                         }
                     },
+                    Theme.Text("Change password", 18, true),
+                    currentPw, newPw, repeatPw,
+                    Theme.Action("Update password", async () =>
+                    {
+                        if (string.IsNullOrWhiteSpace(currentPw.Text)) throw new Exception("Enter your current password.");
+                        if ((newPw.Text ?? "").Length < 8) throw new Exception("New password needs 8 or more characters.");
+                        if (newPw.Text != repeatPw.Text) throw new Exception("New passwords do not match.");
+                        await Api.ChangePassword(currentPw.Text, newPw.Text);
+                        currentPw.Text = newPw.Text = repeatPw.Text = "";
+                        await DisplayAlertAsync("Password updated", "Use the new password next time you log in.", "OK");
+                    }),
                     Theme.Action("Sign out", async () =>
                     {
                         Api.Logout();
@@ -345,3 +363,45 @@ public class ProfilePage : ContentPage
         };
     }
 }
+
+/// <summary>Public request: put a university on EventFlow - mirrors web register-uni.</summary>
+public class RegisterUniPage : ContentPage
+{
+    public RegisterUniPage()
+    {
+        Title = "Register university";
+        BackgroundColor = Theme.Paper;
+        var adminName = Theme.Input("Your full name");
+        var uni = Theme.Input("University name");
+        var email = Theme.Input("University email");
+        email.Keyboard = Keyboard.Email;
+        var domain = Theme.Input("Email domain, for example beaconlight.edu");
+        var pw = Theme.Input("Password (8 or more characters)", true);
+
+        Content = new ScrollView
+        {
+            Content = new VerticalStackLayout
+            {
+                Padding = 24, Spacing = 12, MaximumWidthRequest = 420,
+                Children =
+                {
+                    Theme.Text("Put your university on EventFlow", 24, true),
+                    Theme.Text("Your request goes to the platform team. The university admin account is created once it is approved."),
+                    adminName, uni, email, domain, pw,
+                    Theme.Action("Send request", async () =>
+                    {
+                        if (string.IsNullOrWhiteSpace(adminName.Text)) throw new Exception("Enter your name.");
+                        if (string.IsNullOrWhiteSpace(uni.Text)) throw new Exception("Enter the university name.");
+                        if (!(email.Text ?? "").Contains('@')) throw new Exception("Enter a valid email.");
+                        if ((pw.Text ?? "").Length < 8) throw new Exception("Password needs 8 or more characters.");
+                        var msg = await Api.RegisterUniversity(uni.Text!.Trim(), adminName.Text!.Trim(),
+                            email.Text!.Trim().ToLower(), pw.Text!, (domain.Text ?? "").Trim().TrimStart('@').ToLower());
+                        await DisplayAlertAsync("Request submitted", msg, "OK");
+                        await Navigation.PopAsync();
+                    })
+                }
+            }
+        };
+    }
+}
+
