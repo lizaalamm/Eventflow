@@ -35,6 +35,8 @@ b.Services.AddRateLimiter(o =>
 });
 var app = b.Build();
 
+try
+{
 using (var s = app.Services.CreateScope())
 {
     var db = s.ServiceProvider.GetRequiredService<Db>();
@@ -89,6 +91,22 @@ using (var s = app.Services.CreateScope())
         db.Add(pending);
         db.SaveChanges();
     }
+}
+}
+catch (Exception ex)
+{
+    Console.Error.WriteLine();
+    Console.Error.WriteLine("============================================================");
+    Console.Error.WriteLine(" EventFlow could not reach its database (Supabase).");
+    Console.Error.WriteLine(" " + ex.Message);
+    Console.Error.WriteLine();
+    Console.Error.WriteLine(" Fix checklist:");
+    Console.Error.WriteLine("  1. Connection string: appsettings.Development.json or the");
+    Console.Error.WriteLine("     ConnectionStrings__Db environment variable");
+    Console.Error.WriteLine("  2. Supabase dashboard - is the project paused? (Restore it)");
+    Console.Error.WriteLine("  3. Test:  Test-NetConnection <db-host> -Port 5432");
+    Console.Error.WriteLine("============================================================");
+    Environment.Exit(1);
 }
 // ---------- production hardening ----------
 // Security headers. No CSP on purpose: the web client uses inline handlers/styles.
@@ -289,6 +307,27 @@ app.MapPost("/api/auth/login", async (Db db, Login x) =>
     var uni = u.OrgId is int oid ? await db.Organizations.Where(o => o.Id == oid).Select(o => o.Name).FirstOrDefaultAsync() : null;
     return Results.Ok(new { token, u.Role, u.Name, u.Email, status = u.Status, university = uni, u.Department, u.Program, u.RegNo });
 }).RequireRateLimiting("auth");
+
+// The pending screen polls this so the student sees approval without logging out.
+app.MapPost("/api/auth/status", async (Db db, StatusCheck x) =>
+{
+    var u = await db.Users.FirstOrDefaultAsync(u => u.Email == x.Email.Trim().ToLower());
+    if (u is null) return Results.NotFound();
+    var uni = u.OrgId is int oid ? await db.Organizations.Where(o => o.Id == oid).Select(o => o.Name).FirstOrDefaultAsync() : null;
+    return Results.Ok(new { status = u.Status, university = uni, u.CreatedAt, reason = u.RejectReason });
+});
+// Any signed-in user changes their own password.
+app.MapPost("/api/auth/change-password", async (Db db, ClaimsPrincipal p, ChangePw x) =>
+{
+    var u = await db.Users.FindAsync(Me(p));
+    if (u is null) return Results.Unauthorized();
+    if (hasher.VerifyHashedPassword(u, u.PasswordHash, x.CurrentPassword ?? "") == PasswordVerificationResult.Failed)
+        return Bad("Your current password is incorrect");
+    if ((x.NewPassword ?? "").Length < 8) return Bad("New password needs 8 or more characters");
+    u.PasswordHash = hasher.HashPassword(u, x.NewPassword!);
+    await db.SaveChangesAsync();
+    return Results.Ok(new { status = "ok" });
+}).RequireAuthorization();
 
 // The pending screen polls this so the student sees approval without logging out.
 app.MapPost("/api/auth/status", async (Db db, StatusCheck x) =>
@@ -718,6 +757,7 @@ app.Run();
 
 record StudentSignup(string Name, string Email, string Password, int UniversityId, string? InviteCode, string? RegNo, string? Department, string? Program);
 record StatusCheck(string Email);
+record ChangePw(string? CurrentPassword = null, string? NewPassword = null);
 record DecisionInput(string? Reason);
 record UniversitySignup(string University, string Name, string Email, string Password, string EmailDomain);
 record PaymentInput(string Reference);

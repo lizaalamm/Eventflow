@@ -82,15 +82,17 @@ const CATS = [
 const DEPARTMENTS = ['Computer Science', 'Electrical Engineering', 'Mechanical Engineering', 'Business Administration', 'Mathematics', 'Physics', 'Media Studies', 'Law'];
 const PROGRAMS = ['BS', 'BBA', 'BSc', 'BEd', 'MS', 'MBA', 'MPhil', 'PhD'];
 
-const GRADIENTS = [
-  'linear-gradient(135deg,#172554,#2b3f8f 55%,#4568DC)',
-  'linear-gradient(135deg,#1e3a8a,#4568DC 60%,#7c8ff0)',
-  'linear-gradient(135deg,#312e81,#4f46e5 60%,#818cf8)',
-  'linear-gradient(135deg,#0f2c6b,#1d4ed8 65%,#60a5fa)',
-  'linear-gradient(135deg,#172554,#4338ca 60%,#a5b4fc)',
-  'linear-gradient(135deg,#1e293b,#334155 55%,#64748b)'
-];
-const grad = id => GRADIENTS[Math.abs(id) % GRADIENTS.length];
+const GRADIENTS = {
+  All: 'linear-gradient(135deg,#172554,#2b3f8f 55%,#4568DC)',
+  Workshops: 'linear-gradient(135deg,#312E81,#4F46E5 60%,#818CF8)',
+  Seminars: 'linear-gradient(135deg,#1E3A8A,#2563EB 60%,#60A5FA)',
+  Competitions: 'linear-gradient(135deg,#78350F,#D97706 55%,#FCD34D)',
+  Sports: 'linear-gradient(135deg,#064E3B,#059669 60%,#6EE7B7)',
+  Social: 'linear-gradient(135deg,#4C1D95,#7C3AED 60%,#C4B5FD)',
+  Conferences: 'linear-gradient(135deg,#115E59,#0D9488 60%,#5EEAD4)'
+};
+const grad = e => GRADIENTS[(e && e.category) || 'All'] || GRADIENTS.All;
+const gradClass = c => 'grad-' + String(c || 'all').toLowerCase();
 
 const ICONS = {
   home: '<path d="M3 10.5 12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
@@ -666,7 +668,7 @@ function eventCard(e) {
   const full = e.registered >= e.limit;
   return `
   <article class="ev" onclick="openEvent(${e.id})">
-    <div class="poster" style="background:${grad(e.id)}">
+    <div class="poster" style="background:${grad(e)}">
       <span class="cat-tag">${esc(e.category || 'Event')}</span>
       <div class="date-badge"><b>${String(d.getDate()).padStart(2, '0')}</b><span>${d.toLocaleDateString(undefined, { month: 'short' })}</span></div>
       <div class="small" style="color:#C7D2FE;position:relative">${esc(fmtTime(e.start))} · ${esc(e.venue)}</div>
@@ -713,7 +715,7 @@ async function studentHome() {
 
     ${featured ? `
     <div class="section-head"><h2>Featured</h2></div>
-    <div class="featured" onclick="openEvent(${featured.id})">
+    <div class="featured ${gradClass(featured.category)}" onclick="openEvent(${featured.id})">
       <div class="glow" style="width:340px;height:340px;right:-90px;top:-140px;background:rgba(238,242,255,.16)"></div>
       <div class="glow" style="width:220px;height:220px;left:-70px;bottom:-110px;background:rgba(129,140,248,.4)"></div>
       <span class="tag">${ic('star', 13)} Featured · ${esc(featured.category || 'Event')}</span>
@@ -729,7 +731,7 @@ async function studentHome() {
     <div class="section-head"><h2>Browse categories</h2></div>
     <div class="cats">
       ${CATS.map(c => `
-        <div class="cat ${S.category === c.name ? 'on' : ''}" onclick="setCategory('${c.name}')">
+        <div class="cat ${gradClass(c.name)} ${S.category === c.name ? 'on' : ''}" onclick="setCategory('${c.name}')">
           <div class="ci">${ic(c.icon, 17)}</div><span>${c.name}</span>
         </div>`).join('')}
     </div>
@@ -771,7 +773,7 @@ async function studentExplore() {
     <div class="searchbar">${ic('search', 18)}
       <input class="input" id="q" placeholder="Find events, competitions and workshops…" value="${esc(S.query)}"></div>
     <div class="cats" style="margin-bottom:6px">
-      ${CATS.map(c => `<div class="cat ${S.category === c.name ? 'on' : ''}" onclick="setCategory('${c.name}')"><div class="ci">${ic(c.icon, 17)}</div><span>${c.name}</span></div>`).join('')}
+      ${CATS.map(c => `<div class="cat ${gradClass(c.name)} ${S.category === c.name ? 'on' : ''}" onclick="setCategory('${c.name}')"><div class="ci">${ic(c.icon, 17)}</div><span>${c.name}</span></div>`).join('')}
     </div>
     <div class="section-head"><h2>${list.length} event${list.length === 1 ? '' : 's'}</h2>
       ${S.query || S.category !== 'All' ? `<button class="link" onclick="clearFilters()">Clear filters</button>` : ''}</div>
@@ -808,7 +810,7 @@ async function openEvent(id) {
   app.innerHTML = studentShell('explore', `
     <button class="link" onclick="go('explore')" style="display:flex;align-items:center;gap:4px;margin-bottom:14px">${ic('back', 15)} Back to events</button>
 
-    <div class="detail-hero">
+    <div class="detail-hero ${gradClass(e.category)}">
       <div class="glow" style="position:absolute;width:300px;height:300px;right:-80px;top:-120px;border-radius:50%;background:rgba(238,242,255,.14)"></div>
       <span class="pill neutral" style="background:rgba(238,242,255,.2);color:#fff;position:relative">${esc(e.category || 'Event')}</span>
       <h1 style="margin-top:12px">${esc(e.title)}</h1>
@@ -1051,7 +1053,8 @@ async function studentProfile() {
         </div>
         <button class="btn btn-ghost btn-block mt" onclick="logout()">${ic('logout', 16)} Log out</button>
       </div>
-    </div>`);
+    </div>
+    <div class="mt">${pwCard()}</div>`);
 }
 
 /* =============================================================== ADMIN */
@@ -1125,12 +1128,15 @@ async function adminOverview(kind) {
   const upcoming = events.filter(e => e.status === 'Published' && new Date(e.start) > Date.now()).slice(0, 4);
 
   app.innerHTML = adminShell(kind, 'overview', `
-    <div class="between">
+    <div class="banner">
       <div>
         <h1>${kind === 'super' ? 'Platform overview' : 'Dashboard'}</h1>
-        <p class="muted">${kind === 'super' ? 'Universities, access and events across EventFlow.' : `Everything happening at ${esc(S.university || 'your university')}.`}</p>
+        <p>${kind === 'super' ? 'Universities, access and events across EventFlow.' : `Everything happening at ${esc(S.university || 'your university')}.`}</p>
       </div>
-      ${kind === 'super' ? '' : `<button class="btn btn-primary" onclick="go('create')">${ic('plus', 16)} Create event</button>`}
+      <div class="b-row">
+        <div class="b-date">${ic('calendar', 14)} ${fmtDay(Date.now())}</div>
+        ${kind === 'super' ? '' : `<button class="btn btn-white" onclick="go('create')">${ic('plus', 16)} Create event</button>`}
+      </div>
     </div>
 
     <div class="grid g4 mt">
@@ -1297,6 +1303,7 @@ window.setFilter = f => { S.filter = f; render(); };
 async function adminEvents(kind) {
   app.innerHTML = adminShell(kind, 'events', `<div class="card">${skeletonCards(4)}</div>`);
   const events = await api('admin/events');
+  S._adminEvents = events;
 
   app.innerHTML = adminShell(kind, 'events', `
     <div class="between">
@@ -1318,6 +1325,11 @@ async function adminEvents(kind) {
             <td>${e.registered || 0}/${e.limit}</td>
             <td>
               <div class="row" style="gap:6px">
+                ${kind !== 'super' && ['Draft', 'Rejected', 'Submitted', 'Approved'].includes(e.status) &&
+                  (S.role !== 'Focal' || ['Draft', 'Rejected'].includes(e.status))
+                  ? `<button class="btn btn-ghost btn-sm" onclick="evEdit(${e.id})">Edit</button>` : ''}
+                ${kind !== 'super' && S.role !== 'Focal' && ['Draft', 'Rejected'].includes(e.status)
+                  ? `<button class="btn btn-ghost btn-sm" onclick="evDel(${e.id})" style="color:var(--red);border-color:#fecaca">Delete</button>` : ''}
                 ${e.status === 'Draft' || e.status === 'Rejected' ? `<button class="btn btn-soft btn-sm" onclick="evAct(${e.id},'submit')">Submit</button>` : ''}
                 ${e.status === 'Submitted' && kind !== 'super' ? `
                   <button class="btn btn-success btn-sm" onclick="evAct(${e.id},'approve')">Approve</button>
@@ -1338,6 +1350,85 @@ window.evAct = async (id, action) => {
     toast('Updated.'); render();
   } catch (e) { toast(e.message, true); }
 };
+window.evEdit = id => {
+  const e = (S._adminEvents || []).find(x => x.id === id);
+  if (!e) return;
+  const p2 = n => String(n).padStart(2, '0');
+  const dt = v => {
+    if (!v) return '';
+    const d = D(v);
+    return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  };
+  const cats = ['Workshops', 'Seminars', 'Competitions', 'Sports', 'Social', 'Conferences'];
+  modal({
+    title: 'Edit event',
+    confirmText: 'Save changes',
+    body: `
+      <div class="field"><label>Title</label>
+        <input class="input" id="ev-title" value="${esc(e.title)}"></div>
+      <div class="form-row">
+        <div class="field"><label>Category</label>
+          <select class="input" id="ev-cat">${cats.map(c => `<option ${c === (e.category || 'Seminars') ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+        <div class="field"><label>Department</label>
+          <input class="input" id="ev-dept" value="${esc(e.department || '')}"></div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label>Venue</label>
+          <input class="input" id="ev-venue" value="${esc(e.venue || '')}"></div>
+        <div class="field"><label>Focal person</label>
+          <input class="input" id="ev-focal" value="${esc(e.focalPerson || '')}"></div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label>Starts</label>
+          <input class="input" id="ev-start" type="datetime-local" value="${dt(e.start)}"></div>
+        <div class="field"><label>Ends</label>
+          <input class="input" id="ev-end" type="datetime-local" value="${dt(e.end)}"></div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label>Registration deadline</label>
+          <input class="input" id="ev-dl" type="datetime-local" value="${dt(e.deadline)}"></div>
+        <div class="field"><label>Fee (Rs.)</label>
+          <input class="input" id="ev-fee" type="number" min="0" value="${Number(e.fee) || 0}"></div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label>Seat limit</label>
+          <input class="input" id="ev-limit" type="number" min="1" value="${Number(e.limit) || 100}"></div>
+        <div class="field"><label>Volunteers needed</label>
+          <input class="input" id="ev-vol" type="number" min="0" value="${Number(e.volunteersNeeded) || 0}"></div>
+      </div>
+      <div class="field"><label>Description</label>
+        <textarea class="input" id="ev-desc">${esc(e.description || '')}</textarea></div>`,
+    onConfirm: async () => {
+      const v = k => $('#' + k).value;
+      if (!v('ev-title').trim()) throw new Error('Give the event a title.');
+      if (!v('ev-start') || !v('ev-end')) throw new Error('Set the start and end time.');
+      await api(`admin/events/${id}`, {
+        title: v('ev-title').trim(), category: v('ev-cat'), department: v('ev-dept').trim(),
+        venue: v('ev-venue').trim(), focalPerson: v('ev-focal').trim(), description: v('ev-desc').trim(),
+        start: v('ev-start'), end: v('ev-end'), deadline: v('ev-dl'),
+        limit: Number(v('ev-limit')) || 100, volunteersNeeded: Number(v('ev-vol')) || 0,
+        fee: Number(v('ev-fee')) || 0
+      }, 'PUT');
+      toast('Event updated.');
+      render();
+    }
+  });
+};
+
+window.evDel = id => {
+  const e = (S._adminEvents || []).find(x => x.id === id);
+  modal({
+    title: `Delete “${e ? e.title : 'event'}”?`,
+    body: 'Drafts and rejected events can be removed permanently — their competitions and resources go too. This cannot be undone.',
+    confirmText: 'Delete', danger: true,
+    onConfirm: async () => {
+      await api(`admin/events/${id}`, undefined, 'DELETE');
+      toast('Event deleted.');
+      render();
+    }
+  });
+};
+
 window.evReject = id => modal({
   title: 'Reject event',
   body: `<div class="field" style="margin-top:8px"><label>Reason</label>
@@ -1848,8 +1939,42 @@ async function adminProfile(kind) {
             <button class="btn btn-soft" style="justify-content:flex-start" onclick="go('${t.id}')">${ic(t.icon, 16)} ${t.label}</button>`).join('')}
         </div>
       </div>
-    </div>`);
+    </div>
+    <div class="mt">${pwCard()}</div>`);
 }
+
+/* ------------------------------------------------------- change password */
+function pwCard() {
+  return `
+  <div class="card" style="max-width:560px">
+    <div class="row" style="gap:10px">${ic('shield', 18)}<h3>Change password</h3></div>
+    <div id="pwerr" class="mt-s"></div>
+    <div class="field"><label>Current password</label>
+      <input class="input" id="pw-cur" type="password" autocomplete="current-password"></div>
+    <div class="form-row">
+      <div class="field"><label>New password</label>
+        <input class="input" id="pw-new" type="password" placeholder="Minimum 8 characters" autocomplete="new-password"></div>
+      <div class="field"><label>Confirm new password</label>
+        <input class="input" id="pw-cfm" type="password" autocomplete="new-password"></div>
+    </div>
+    <button class="btn btn-primary btn-block" onclick="changePw()">Update password</button>
+  </div>`;
+}
+window.changePw = async () => {
+  const v = id => $('#' + id).value;
+  const err = $('#pwerr');
+  if (!v('pw-cur')) { err.innerHTML = '<div class="err">Enter your current password.</div>'; return; }
+  if (v('pw-new').length < 8) { err.innerHTML = '<div class="err">New password needs 8 or more characters.</div>'; return; }
+  if (v('pw-new') !== v('pw-cfm')) { err.innerHTML = '<div class="err">New passwords do not match.</div>'; return; }
+  err.innerHTML = '';
+  try {
+    await api('auth/change-password', { currentPassword: v('pw-cur'), newPassword: v('pw-new') });
+    toast('Password updated. Use it next time you log in.');
+    ['pw-cur', 'pw-new', 'pw-cfm'].forEach(id => { $('#' + id).value = ''; });
+  } catch (e) {
+    err.innerHTML = `<div class="err">${esc(e.message)}</div>`;
+  }
+};
 
 /* ----------------------------------------------------------------- misc */
 window.logout = () => {
@@ -1867,9 +1992,14 @@ window.joinTeam = joinTeam;
 window.render = render;
 
 /* ------------------------------------------------- navbar scroll polish */
+document.body.insertAdjacentHTML('afterbegin', '<div class="scroll-prog" id="sprog"></div>');
 addEventListener('scroll', () => {
   const y = scrollY > 6;
   document.querySelectorAll('.topbar').forEach(t => t.classList.toggle('scrolled', y));
+  const h = document.documentElement;
+  const bar = document.getElementById('sprog');
+  if (bar) bar.style.width = (h.scrollHeight - h.clientHeight > 0
+    ? (h.scrollTop / (h.scrollHeight - h.clientHeight)) * 100 : 0) + '%';
 }, { passive: true });
 
 render();

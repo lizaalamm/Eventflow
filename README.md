@@ -122,6 +122,9 @@ address.
 | `DELETE` | `/api/admin/competitions/{id}` | Remove a competition and its teams |
 
 | `GET` | `/health` | Liveness probe for hosting/monitoring (no auth) |
+| `POST` | `/api/auth/change-password` | Any signed-in user changes their own password |
+| `PUT` | `/api/admin/events/{id}` | Edit an event (web: Edit button on the Events table) |
+| `DELETE` | `/api/admin/events/{id}` | Delete a draft/rejected event (web: Delete button) |
 
 `User` carries `RegNo`, `Program`, `Status`, `CreatedAt`, `RejectReason`;
 `Event` carries `Category` and `Fee`.
@@ -168,6 +171,11 @@ Out of the box, the API ships with:
 - **Health probe** — `GET /health` for uptime checks.
 - **Boot splash + line-icon UI** — no emoji anywhere; every icon is an inline
   SVG line icon, navbar is a sticky glass bar with scroll shadow.
+- **Friendly startup diagnostics** — if the database is unreachable the app
+  prints a clear fix checklist (connection string, Supabase paused?, port
+  test) instead of a raw stack trace.
+- **Change password** — every profile (student, admin, super) has a
+  change-password card backed by `/api/auth/change-password`.
 
 ## Design tokens
 
