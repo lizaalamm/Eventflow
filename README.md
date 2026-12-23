@@ -135,17 +135,21 @@ Migrations: `StudentApproval` and `EventCategoryFee` (2026-12-20).
 **Auth** — login, two-step signup (create account → university identification),
 pending approval with progress indicator, rejected state.
 
-**Student** — Home (greeting, search, featured event, categories, upcoming
-events), Explore (filter + search), Event details (seats, register, volunteer,
-competitions), My Events (entry passes, teams, payments), Alerts (Today /
-Earlier), Profile — with a mobile bottom nav (Home / Explore / My Events /
-Alerts / Profile) and a QR entry pass you can open from any registration.
+**Student** — Home (greeting, search, featured carousel with controls,
+categories, upcoming / recommended / recently-added sections), Explore (search,
+category + date filter chips, grid/list view toggle), Event details (cinematic
+hero with availability chips, seats, register, volunteer, competitions),
+My Events (premium perforated QR passes, teams, payments), Alerts (Today /
+Earlier), Profile — with a mobile bottom nav and a QR entry pass you can open
+from any registration.
 
-**University admin** — Dashboard (stat cards, needs-attention, upcoming events),
-Access Requests (cards, All / Pending / Rejected filters, confirmation sheet
-before every decision), Events (draft → submit → approve → publish → cancel),
-Create Event, Competitions (add/delete team contests per event), Participants
-(people, mark present, approve/reject volunteers), Students (enroll), Profile.
+**University admin** — collapsible sidebar console with animated active
+indicator and mobile drawer; Dashboard (icon stat cards, registrations-by-category
+chart, recent activity, needs-attention, upcoming events), Access Requests
+(cards, All / Pending / Rejected filters, confirmation sheet before every
+decision), Events (draft → submit → approve → publish → cancel, edit/delete),
+Create Event (numbered multi-section form), Competitions, Participants,
+Students (enroll), Profile.
 
 **Super admin** — the same console plus Universities (domains, invite codes,
 allotted admins, suspend/approve), Uni Requests (approve/reject universities
@@ -188,3 +192,12 @@ Out of the box, the API ships with:
 
 Headings Poppins SemiBold, body Inter, 14–18px radii, soft shadows, thin
 borders, plenty of whitespace.
+
+**Motion & ambient identity** — a slow-drifting blue/violet light field with
+subtle grain sits behind every page; dark surfaces (auth hero, dashboard
+banner, featured cards, event heroes) flow their gradients gently. The app also
+ships staggered page/card entrances, button shine + press feedback, skeleton
+shimmers, modal enter/exit (Esc to close), animated nav indicators, a top
+scroll-progress bar, and a branded boot splash with a loading bar. All motion
+respects `prefers-reduced-motion` (static fallback), and unknown routes show a
+polished 404.
