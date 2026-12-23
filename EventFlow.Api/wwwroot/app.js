@@ -14,7 +14,9 @@ const S = {
   route: location.hash.replace('#', '') || 'home',
   category: 'All',
   query: '',
-  filter: 'All'
+  filter: 'All',
+  view: 'grid',
+  when: 'any'
 };
 
 function setSession(o) {
@@ -127,7 +129,10 @@ const ICONS = {
   school: '<path d="M3 21h18"/><path d="M5 21V9l7-5 7 5v12"/><path d="M9.5 21v-5.5h5V21"/><path d="M12 4V2"/>',
   alert: '<path d="M12 3 2.5 20h19z"/><path d="M12 10v4"/><circle cx="12" cy="17" r=".8" fill="currentColor" stroke="none"/>',
   star: '<path d="m12 3 2.7 5.5 6 .9-4.3 4.2 1 6-5.4-2.9-5.4 2.9 1-6L3.3 9.4l6-.9z"/>',
-  'user-check': '<circle cx="9" cy="8" r="3.5"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="m16.5 11.5 2 2 4-4"/>'
+  'user-check': '<circle cx="9" cy="8" r="3.5"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="m16.5 11.5 2 2 4-4"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  eye: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  'eye-off': '<path d="M3 3l18 18"/><path d="M10.6 6.2A9.6 9.6 0 0 1 12 6c6.4 0 10 6 10 6a17.6 17.6 0 0 1-3.4 4.1M6.4 6.5A16.6 16.6 0 0 0 2 12s3.6 6.5 10 6.5a9.8 9.8 0 0 0 3.9-.8"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'
 };
 const ic = (name, size = 18) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
@@ -142,6 +147,7 @@ function toast(msg, isErr) {
 
 function modal({ title, body, confirmText = 'Confirm', danger, onConfirm }) {
   const root = $('#modal-root');
+  let done = false;
   root.innerHTML = `
     <div class="overlay">
       <div class="modal">
@@ -153,7 +159,20 @@ function modal({ title, body, confirmText = 'Confirm', danger, onConfirm }) {
         </div>
       </div>
     </div>`;
-  const close = () => (root.innerHTML = '');
+  const close = () => {
+    if (done) return;
+    done = true;
+    document.removeEventListener('keydown', onKey);
+    const ov = root.querySelector('.overlay');
+    if (!ov) { root.innerHTML = ''; return; }
+    ov.classList.add('closing');
+    setTimeout(() => {
+      const cur = root.querySelector('.overlay.closing');
+      if (cur === ov) root.innerHTML = '';
+    }, 180);
+  };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
   root.querySelector('[data-x]').onclick = close;
   root.querySelector('.overlay').onclick = e => e.target === e.currentTarget && close();
   root.querySelector('[data-ok]').onclick = async e => {
@@ -175,10 +194,34 @@ const emptyState = (icon, title, text, action = '') => `
     ${action}
   </div>`;
 
+/* ------------------------------------------------------- premium helpers */
+window.pwToggle = id => {
+  const i = document.getElementById(id);
+  if (!i) return;
+  const shown = i.type === 'text';
+  i.type = shown ? 'password' : 'text';
+  const b = document.getElementById(id + '-eye');
+  if (b) b.innerHTML = ic(shown ? 'eye' : 'eye-off', 17);
+};
+window.toggleNav = () => document.body.classList.toggle('nav-open');
+function notFound() {
+  const dest = !S.token ? 'home'
+    : (S.role === 'SuperAdmin' || S.role === 'Admin' || S.role === 'Focal') ? 'overview' : 'home';
+  const label = dest === 'overview' ? 'Dashboard' : S.token ? 'Home' : 'Log in';
+  app.innerHTML = `<div class="narrow"><div class="empty nf">
+    <div class="ic">${ic('search', 30)}</div>
+    <h3>Page not found</h3>
+    <p class="small">That page doesn't exist — the link may be old or mistyped.</p>
+    <div class="btn-row" style="justify-content:center;margin-top:16px">
+      <button class="btn btn-primary" onclick="go('${dest}')">${label}</button>
+    </div></div></div>`;
+}
+
 /* --------------------------------------------------------------- router */
 function go(route) {
   S.route = route;
   location.hash = route;
+  document.body.classList.remove('nav-open');
   window.scrollTo({ top: 0 });
   render();
 }
@@ -197,12 +240,18 @@ async function render() {
     if (!S.token) {
       if (S.route === 'signup') return renderSignup();
       if (S.route === 'register-uni') return renderRegisterUni();
-      return renderLogin();
+      if (['', 'home', 'login'].includes(S.route)) return renderLogin();
+      return notFound();
     }
 
     // 3. Logged in
     if (S.role === 'SuperAdmin') return renderAdmin('super');
     if (S.role === 'Admin' || S.role === 'Focal') return renderAdmin('admin');
+    if (S.route.startsWith('event-')) {
+      const eventId = Number(S.route.slice(6));
+      if (Number.isFinite(eventId) && eventId > 0) return openEvent(eventId);
+      return notFound();
+    }
     return renderStudent();
   } catch (e) {
     // Nothing fails silently any more — the user always sees what broke.
@@ -240,7 +289,10 @@ async function renderRegisterUni() {
     <div class="field"><label>University email domain</label>
       <input class="input" id="ru-domain" placeholder="beaconlight.edu"></div>
     <div class="field"><label>Choose a password</label>
-      <input class="input" id="ru-pass" type="password" placeholder="Minimum 8 characters" autocomplete="new-password"></div>
+      <div class="pw-wrap">
+        <input class="input" id="ru-pass" type="password" placeholder="Minimum 8 characters" autocomplete="new-password">
+        <button type="button" class="pw-eye" id="ru-pass-eye" onclick="pwToggle('ru-pass')" aria-label="Show password">${ic('eye', 17)}</button>
+      </div></div>
     <button class="btn btn-primary btn-block" id="ru-go">Submit registration request</button>
     <p class="small muted mt" style="text-align:center">
       The super admin reviews your request. Once approved, you log in with your email and this password and start enrolling students.
@@ -256,7 +308,7 @@ async function renderRegisterUni() {
     const password = $('#ru-pass').value;
     if (!name || !adminName || !email || !domain || password.length < 8)
       { err.innerHTML = '<div class="err">Fill every field — password needs at least 8 characters.</div>'; return; }
-    btn.disabled = true; btn.textContent = 'Submitting…';
+    btn.disabled = true; btn.classList.add('busy'); btn.textContent = 'Submitting…';
     try {
       const r = await api('auth/register-university', { university: name, name: adminName, email, emailDomain: domain, password });
       modal({
@@ -267,7 +319,7 @@ async function renderRegisterUni() {
       });
     } catch (e) {
       err.innerHTML = `<div class="err">${esc(e.message)}</div>`;
-      btn.disabled = false; btn.textContent = 'Submit registration request';
+      btn.disabled = false; btn.classList.remove('busy'); btn.textContent = 'Submit registration request';
     }
   };
 }
@@ -277,6 +329,11 @@ function authShell(step, pane) {
   return `
   <div class="auth">
     <div class="hero">
+      <svg class="hero-waves" viewBox="0 0 600 150" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0 78 C120 38 220 118 340 78 S540 38 660 78"/>
+        <path d="M0 108 C140 68 240 148 360 108 S560 68 680 108"/>
+        <path d="M0 48 C100 18 200 88 320 48 S520 8 640 48"/>
+      </svg>
       <div class="brand" style="color:#fff">
         <div class="brand-mark" style="background:rgba(238,242,255,.18);border:1px solid rgba(255,255,255,.25)">E</div>
         <div>
@@ -285,7 +342,7 @@ function authShell(step, pane) {
         </div>
       </div>
       <div>
-        <h1 style="font-size:34px">Every campus event,<br>in one place.</h1>
+        <h1 style="font-size:34px">Every campus moment,<br>in one place.</h1>
         <p style="color:#C7D2FE;max-width:420px">Discover workshops, competitions and fests at your university — register in seconds and keep your pass in your pocket.</p>
         <ul class="hero-list">
           <li><span class="hero-num">1</span><div><b>Create your account</b><br>Name, university email, registration number.</div></li>
@@ -316,24 +373,29 @@ function renderLogin() {
     <div class="field"><label>University email</label>
       <input class="input" id="email" type="email" placeholder="student@au.edu.pk" autocomplete="email"></div>
     <div class="field"><label>Password</label>
-      <input class="input" id="password" type="password" placeholder="••••••••" autocomplete="current-password"></div>
+      <div class="pw-wrap">
+        <input class="input" id="password" type="password" placeholder="••••••••" autocomplete="current-password">
+        <button type="button" class="pw-eye" id="password-eye" onclick="pwToggle('password')" aria-label="Show password">${ic('eye', 17)}</button>
+      </div></div>
     <button class="btn btn-primary btn-block" id="go">Log in</button>
     <p class="small muted mt" style="text-align:center">New here?
       <button class="link" onclick="location.hash='signup';render()">Create an account</button>
       <span class="muted"> · </span>
       <button class="link" onclick="location.hash='register-uni';render()">Register your university</button></p>
-    <div class="card tight mt" style="background:var(--lavender);border-color:#c7d2fe">
-      <div class="tiny" style="text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600">Demo accounts</div>
-      <div class="small mt-s"><b>Super admin</b> · super@eventflow.local · ChangeMe123!</div>
-      <div class="small"><b>University admin</b> · admin@au.edu.pk · Organizer123</div>
-      <div class="small"><b>Student</b> · sign up with any @au.edu.pk address</div>
-      <div class="small muted mt-s">Or log in as the super admin to create a university — its admin credentials are allotted to you.</div>
-    </div>`);
+    <details class="demo">
+      <summary>Demo accounts</summary>
+      <div class="demo-body">
+        <div class="small"><b>Super admin</b> · super@eventflow.local · ChangeMe123!</div>
+        <div class="small"><b>University admin</b> · admin@au.edu.pk · Organizer123</div>
+        <div class="small"><b>Student</b> · sign up with any @au.edu.pk address</div>
+        <div class="small muted mt-s">Log in as the super admin to create a university — its admin credentials are allotted to you.</div>
+      </div>
+    </details>`);
 
   const err = $('#err');
   $('#go').onclick = async () => {
     err.innerHTML = '';
-    const btn = $('#go'); btn.disabled = true; btn.textContent = 'Logging in…';
+    const btn = $('#go'); btn.disabled = true; btn.classList.add('busy'); btn.textContent = 'Logging in…';
     try {
       const r = await api('auth/login', { email: $('#email').value, password: $('#password').value });
       if (r.status === 'Pending') {
@@ -353,7 +415,7 @@ function renderLogin() {
       console.error('Login failed:', e);
       err.innerHTML = `<div class="err">${esc(e.message)}</div>`;
     } finally {
-      btn.disabled = false; btn.textContent = 'Log in';
+      btn.disabled = false; btn.classList.remove('busy'); btn.textContent = 'Log in';
     }
   };
   $('#password').addEventListener('keydown', e => e.key === 'Enter' && $('#go').click());
@@ -402,9 +464,15 @@ function renderSignupStep1() {
       <input class="input" id="regNo" placeholder="2023-FAIET-0142" value="${esc(d.regNo)}"></div>
     <div class="form-row">
       <div class="field"><label>Password</label>
-        <input class="input" id="password" type="password" placeholder="8+ characters" value="${esc(d.password)}" autocomplete="new-password"></div>
+        <div class="pw-wrap">
+          <input class="input" id="password" type="password" placeholder="8+ characters" value="${esc(d.password)}" autocomplete="new-password">
+          <button type="button" class="pw-eye" id="password-eye" onclick="pwToggle('password')" aria-label="Show password">${ic('eye', 17)}</button>
+        </div></div>
       <div class="field"><label>Confirm password</label>
-        <input class="input" id="confirm" type="password" placeholder="Repeat it" value="${esc(d.confirm)}" autocomplete="new-password"></div>
+        <div class="pw-wrap">
+          <input class="input" id="confirm" type="password" placeholder="Repeat it" value="${esc(d.confirm)}" autocomplete="new-password">
+          <button type="button" class="pw-eye" id="confirm-eye" onclick="pwToggle('confirm')" aria-label="Show password">${ic('eye', 17)}</button>
+        </div></div>
     </div>
     <button class="btn btn-primary btn-block" id="next">Continue ${ic('back', 16).replace('m14 6-6 6 6 6', 'm10 6 6 6-6 6')}</button>
     <p class="small muted mt" style="text-align:center">Already have an account?
@@ -421,19 +489,19 @@ function renderSignupStep1() {
     if (d.password.length < 8) return (err.innerHTML = '<div class="err">Password needs 8 or more characters.</div>');
     if (d.password !== d.confirm) return (err.innerHTML = '<div class="err">Passwords do not match.</div>');
 
-    const btn = $('#next'); btn.disabled = true; btn.textContent = 'Checking your university…';
+    const btn = $('#next'); btn.disabled = true; btn.classList.add('busy'); btn.textContent = 'Checking your university…';
     try {
       const r = await api('auth/lookup?email=' + encodeURIComponent(d.email));
       d.domain = r.domain || d.domain;
       if (!r.identified) {
-        btn.disabled = false; btn.innerHTML = 'Continue →';
+        btn.disabled = false; btn.classList.remove('busy'); btn.innerHTML = 'Continue →';
         return (err.innerHTML = `<div class="err">We could not find a university for <b>${esc(d.domain)}</b>. Use your official campus email, or ask your admin to add the domain.</div>`);
       }
       d.universityId = r.universityId; d.university = r.university; d.campus = r.campus; d.domain = r.domain;
       d.step = 2;
       renderSignupStep2();
     } catch (e) {
-      btn.disabled = false; btn.innerHTML = 'Continue →';
+      btn.disabled = false; btn.classList.remove('busy'); btn.innerHTML = 'Continue →';
       err.innerHTML = `<div class="err">${esc(e.message)}</div>`;
     }
   };
@@ -485,7 +553,7 @@ function renderSignupStep2() {
   $('#submit').onclick = async () => {
     const d = signupDraft;
     d.department = $('#department').value; d.program = $('#program').value;
-    const btn = $('#submit'); btn.disabled = true; btn.textContent = 'Submitting…';
+    const btn = $('#submit'); btn.disabled = true; btn.classList.add('busy'); btn.textContent = 'Submitting…';
     try {
       const r = await api('auth/signup', {
         name: d.name, email: d.email, password: d.password, universityId: d.universityId,
@@ -497,7 +565,7 @@ function renderSignupStep2() {
       Object.assign(signupDraft, { name: '', email: '', regNo: '', password: '', confirm: '', universityId: 0, university: '', campus: '', domain: '', department: '', program: '' });
       renderPending(r);
     } catch (e) {
-      btn.disabled = false; btn.textContent = 'Submit registration request';
+      btn.disabled = false; btn.classList.remove('busy'); btn.textContent = 'Submit registration request';
       $('#err').innerHTML = `<div class="err">${esc(e.message)}</div>`;
     }
   };
@@ -649,7 +717,8 @@ function studentShell(active, body) {
 }
 
 async function renderStudent() {
-  const tab = ['home', 'explore', 'myevents', 'alerts', 'profile'].includes(S.route) ? S.route : 'home';
+  const tab = ['home', 'explore', 'myevents', 'alerts', 'profile'].includes(S.route) ? S.route : null;
+  if (tab === null) return notFound();
   if (tab === 'home') return studentHome();
   if (tab === 'explore') return studentExplore();
   if (tab === 'myevents') return studentMyEvents();
@@ -693,9 +762,22 @@ async function studentHome() {
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
-  const featured = events[0];
-  const rest = events.slice(1);
+  const featList = events.slice(0, Math.min(4, events.length));
+  S._featCount = featList.length;
+  const fi = featList.length ? (S._featIdx || 0) % featList.length : 0;
+  const featured = featList[fi];
+  const rest = events.filter(e => !featured || e.id !== featured.id);
   const filtered = S.category === 'All' ? rest : rest.filter(e => (e.category || '') === S.category);
+  const myCats = new Set((me.registrations || []).map(r => {
+    const ev = events.find(x => x.id === r.eventId);
+    return ev && ev.category;
+  }).filter(Boolean));
+  const rec = events
+    .filter(e => (!myCats.size || myCats.has(e.category)) && (!featured || e.id !== featured.id))
+    .sort((a, b) => (b.registered || 0) - (a.registered || 0)).slice(0, 3);
+  const recent = [...events]
+    .filter(e => !featured || e.id !== featured.id)
+    .sort((a, b) => b.id - a.id).slice(0, 3);
 
   app.innerHTML = studentShell('home', `
     <div class="between">
@@ -714,18 +796,27 @@ async function studentHome() {
     </div>
 
     ${featured ? `
-    <div class="section-head"><h2>Featured</h2></div>
-    <div class="featured ${gradClass(featured.category)}" onclick="openEvent(${featured.id})">
-      <div class="glow" style="width:340px;height:340px;right:-90px;top:-140px;background:rgba(238,242,255,.16)"></div>
-      <div class="glow" style="width:220px;height:220px;left:-70px;bottom:-110px;background:rgba(129,140,248,.4)"></div>
-      <span class="tag">${ic('star', 13)} Featured · ${esc(featured.category || 'Event')}</span>
-      <h2 style="font-size:27px">${esc(featured.title)}</h2>
-      <div class="meta">
-        <span>${ic('calendar', 15)} ${esc(fmtDay(featured.start))}</span>
-        <span>${ic('pin', 15)} ${esc(featured.venue)}</span>
-        <span>${ic('users', 15)} ${featured.registered}/${featured.limit} registered</span>
+    <div class="section-head"><h2>Featured</h2><span class="small muted">${fi + 1} of ${featList.length}</span></div>
+    <div class="feat-wrap">
+      <div class="featured ${gradClass(featured.category)}" onclick="openEvent(${featured.id})">
+        <div class="glow" style="width:340px;height:340px;right:-90px;top:-140px;background:rgba(238,242,255,.16)"></div>
+        <div class="glow" style="width:220px;height:220px;left:-70px;bottom:-110px;background:rgba(129,140,248,.4)"></div>
+        <span class="tag">${ic('star', 13)} Featured · ${esc(featured.category || 'Event')}</span>
+        <h2 style="font-size:27px">${esc(featured.title)}</h2>
+        <div class="meta">
+          <span>${ic('calendar', 15)} ${esc(fmtDay(featured.start))}</span>
+          <span>${ic('pin', 15)} ${esc(featured.venue)}</span>
+          <span>${ic('users', 15)} ${featured.registered}/${featured.limit} registered</span>
+          <span>${featured.registered >= featured.limit ? '<b style="color:#FCA5A5">Full</b>' : '<b style="color:#6EE7B7">' + (featured.limit - featured.registered) + ' seats left</b>'}</span>
+        </div>
+        <button class="btn">Explore event →</button>
       </div>
-      <button class="btn">Explore event →</button>
+      ${featList.length > 1 ? `
+      <div class="feat-nav">
+        <div class="feat-dots">${featList.map((_, i) => `<i class="${i === fi ? 'on' : ''}" onclick="featGo(${i})" aria-label="Featured ${i + 1}"></i>`).join('')}</div>
+        <button onclick="featMove(-1)" aria-label="Previous featured">${ic('back', 16)}</button>
+        <button onclick="featMove(1)" aria-label="Next featured" style="transform:scaleX(-1)">${ic('back', 16)}</button>
+      </div>` : ''}
     </div>` : ''}
 
     <div class="section-head"><h2>Browse categories</h2></div>
@@ -744,11 +835,15 @@ async function studentHome() {
       ? `<div class="hscroll">${filtered.map(eventCard).join('')}</div>`
       : emptyState(ic('inbox', 30), 'Nothing in this category yet', 'Try another category — new events are added every week.')}
 
-    <div class="section-head"><h2>Also coming up</h2></div>
-    <div class="grid g3">
-      ${rest.filter(e => S.category === 'All' || (e.category || '') === S.category).slice(0, 3).map(eventCard).join('')
-        || emptyState(ic('calendar', 30), 'No other events', 'Check the Explore tab for the full list.')}
-    </div>
+    ${rec.length ? `
+    <div class="section-head"><h2>Recommended</h2>
+      <span class="small muted">${myCats.size ? 'Matches categories you register for' : 'Popular on your campus'}</span></div>
+    <div class="grid g3">${rec.map(eventCard).join('')}</div>` : ''}
+
+    ${recent.length ? `
+    <div class="section-head"><h2>Recently added</h2>
+      <button class="link" onclick="go('explore')">See all →</button></div>
+    <div class="grid g3">${recent.map(eventCard).join('')}</div>` : ''}
   `);
 
   $('#q').addEventListener('input', e => {
@@ -763,8 +858,16 @@ async function studentExplore() {
   app.innerHTML = studentShell('explore', `<div class="grid g3">${skeletonCards(6)}</div>`);
   const events = S._events || await loadEvents();
   const q = S.query.trim().toLowerCase();
+  const now = new Date();
+  const t0 = new Date(now); t0.setHours(0, 0, 0, 0);
+  const whenOk =
+    S.when === 'today' ? e => D(e.start).toDateString() === now.toDateString()
+    : S.when === 'week' ? e => { const d = D(e.start); return d >= t0 && d < t0.getTime() + 7 * 864e5; }
+    : S.when === 'month' ? e => { const d = D(e.start); return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth(); }
+    : () => true;
   const list = events
     .filter(e => S.category === 'All' || (e.category || '') === S.category)
+    .filter(whenOk)
     .filter(e => !q || [e.title, e.venue, e.department, e.description, e.category].join(' ').toLowerCase().includes(q));
 
   app.innerHTML = studentShell('explore', `
@@ -772,12 +875,28 @@ async function studentExplore() {
     <p class="muted">Everything published at ${esc(S.university || 'your university')}.</p>
     <div class="searchbar">${ic('search', 18)}
       <input class="input" id="q" placeholder="Find events, competitions and workshops…" value="${esc(S.query)}"></div>
+    <div class="toolbar">
+      <div class="filters">
+        ${[['any', 'Any date'], ['today', 'Today'], ['week', 'This week'], ['month', 'This month']]
+          .map(([k, l]) => `<button class="${S.when === k ? 'on' : ''}" onclick="setWhen('${k}')">${l}</button>`).join('')}
+      </div>
+      <div class="viewtoggle" role="group" aria-label="View">
+        <button class="${S.view !== 'list' ? 'on' : ''}" onclick="setView('grid')" title="Grid view">${ic('grid', 16)}</button>
+        <button class="${S.view === 'list' ? 'on' : ''}" onclick="setView('list')" title="List view">${ic('menu', 16)}</button>
+      </div>
+    </div>
+    ${(S.query || S.category !== 'All' || S.when !== 'any') ? `
+    <div class="activechips">
+      ${S.query ? `<span class="fchip">“${esc(S.query)}” <button onclick="clearOne('query')" aria-label="Clear search">${ic('x', 11)}</button></span>` : ''}
+      ${S.category !== 'All' ? `<span class="fchip">${esc(S.category)} <button onclick="clearOne('category')" aria-label="Clear category">${ic('x', 11)}</button></span>` : ''}
+      ${S.when !== 'any' ? `<span class="fchip">${S.when === 'today' ? 'Today' : S.when === 'week' ? 'This week' : 'This month'} <button onclick="clearOne('when')" aria-label="Clear date filter">${ic('x', 11)}</button></span>` : ''}
+    </div>` : ''}
     <div class="cats" style="margin-bottom:6px">
       ${CATS.map(c => `<div class="cat ${gradClass(c.name)} ${S.category === c.name ? 'on' : ''}" onclick="setCategory('${c.name}')"><div class="ci">${ic(c.icon, 17)}</div><span>${c.name}</span></div>`).join('')}
     </div>
     <div class="section-head"><h2>${list.length} event${list.length === 1 ? '' : 's'}</h2>
       ${S.query || S.category !== 'All' ? `<button class="link" onclick="clearFilters()">Clear filters</button>` : ''}</div>
-    ${list.length ? `<div class="grid g3">${list.map(eventCard).join('')}</div>`
+    ${list.length ? `<div class="grid g3 ${S.view === 'list' ? 'listview' : ''}">${list.map(eventCard).join('')}</div>`
       : emptyState(ic('search', 30), 'No events match', 'Try a different search or clear the filters.', `<button class="btn btn-soft mt" onclick="clearFilters()">Clear filters</button>`)}`);
 
   const input = $('#q');
@@ -789,7 +908,21 @@ async function studentExplore() {
   input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
 }
-function clearFilters() { S.query = ''; S.category = 'All'; render(); }
+function clearFilters() { S.query = ''; S.category = 'All'; S.when = 'any'; render(); }
+window.clearOne = k => {
+  if (k === 'query') S.query = '';
+  if (k === 'category') S.category = 'All';
+  if (k === 'when') S.when = 'any';
+  render();
+};
+window.setView = v => { S.view = v; render(); };
+window.setWhen = w => { S.when = w; render(); };
+window.featMove = d => {
+  const n = S._featCount || 1;
+  S._featIdx = (((S._featIdx || 0) + d) % n + n) % n;
+  render();
+};
+window.featGo = i => { S._featIdx = i; render(); };
 
 async function openEvent(id) {
   S.route = 'event-' + id;
@@ -818,6 +951,11 @@ async function openEvent(id) {
         <span>${ic('calendar', 15)} ${esc(fmtDay(e.start))}${sameDay(e.start, e.end) ? '' : ' → ' + fmtDate(e.end)}</span>
         <span>${ic('clock', 15)} ${esc(fmtTime(e.start))} – ${esc(fmtTime(e.end))}</span>
         <span>${ic('pin', 15)} ${esc(e.venue)}</span>
+      </div>
+      <div class="hero-chips">
+        <span class="hchip">${isFree(e) ? 'Free entry' : money(feeOf(e))}</span>
+        <span class="hchip">${full ? 'Event full' : (e.limit - e.registered) + ' seats left'}</span>
+        <span class="hchip">${closed ? 'Registration closed' : 'Closes in ' + daysLeft(e.deadline) + ' days'}</span>
       </div>
     </div>
 
@@ -1083,25 +1221,45 @@ let _pendingCount = 0;
 
 function adminShell(role, active, body) {
   const tabs = adminTabs(role);
+  const label = (tabs.find(t => t.id === active) || {}).label || 'Overview';
+  const item = t => `<button class="side-item ${t.id === active ? 'on' : ''}" onclick="go('${t.id}')">${ic(t.icon, 17)}<span>${t.label}</span>${t.id === 'requests' && _pendingCount ? `<span class="badge">${_pendingCount}</span>` : ''}</button>`;
   return `
-  <div class="shell">
-    <div class="topbar"><div class="topbar-in">
-      <div class="brand" onclick="go('overview')">
+  <div class="shell shell-admin">
+    <div class="scrim" onclick="toggleNav()"></div>
+    <aside class="sidebar">
+      <div class="brand side-brand" onclick="go('overview')">
         <div class="brand-mark">E</div>
         <div>EventFlow<div class="brand-sub">${role === 'super' ? 'Platform console' : esc(S.university || 'Administration')}</div></div>
       </div>
-      <nav>${tabs.map(t => `<button class="${t.id === active ? 'on' : ''}" onclick="go('${t.id}')">${t.label}${t.id === 'requests' && _pendingCount ? ` · ${_pendingCount}` : ''}</button>`).join('')}</nav>
-      <div class="spacer"></div>
-      <div class="who"><span class="pill neutral">${S.role === 'SuperAdmin' ? 'Super admin' : S.role === 'Focal' ? 'Focal person' : 'University admin'}</span>
-        <div class="avatar">${esc(initials(S.name))}</div></div>
-    </div></div>
-    <main>${body}</main>
-    <div class="footer">EventFlow administration · ${esc(S.university || 'Platform')}</div>
+      <div class="side-label">${role === 'super' ? 'Platform' : 'Manage'}</div>
+      <nav class="side-nav">${tabs.map(item).join('')}</nav>
+      <div class="side-foot">
+        <span class="pill neutral" style="align-self:flex-start">${S.role === 'SuperAdmin' ? 'Super admin' : S.role === 'Focal' ? 'Focal person' : 'University admin'}</span>
+        <div class="side-user" onclick="go('profile')">
+          <div class="avatar">${esc(initials(S.name))}</div>
+          <div class="tiny"><b>${esc(S.name)}</b><div class="muted">${esc(S.email || '')}</div></div>
+        </div>
+        <button class="btn btn-ghost btn-sm" onclick="logout()" style="justify-content:flex-start">${ic('logout', 15)} Log out</button>
+      </div>
+    </aside>
+    <div class="admin-col">
+      <div class="topbar admintop"><div class="topbar-in">
+        <button class="navtog" onclick="toggleNav()" aria-label="Open navigation">${ic('menu', 18)}</button>
+        <div class="crumb">EventFlow <span>/</span> <b>${esc(label)}</b></div>
+        <div class="spacer"></div>
+        <div class="who"><span class="pill neutral">${S.role === 'SuperAdmin' ? 'Super admin' : S.role === 'Focal' ? 'Focal person' : 'University admin'}</span>
+          <div class="avatar" onclick="go('profile')" style="cursor:pointer">${esc(initials(S.name))}</div></div>
+      </div></div>
+      <main>${body}</main>
+      <div class="footer">EventFlow administration · ${esc(S.university || 'Platform')}</div>
+    </div>
   </div>`;
 }
 
 async function renderAdmin(kind) {
-  const tab = ['overview', 'requests', 'unirequests', 'universities', 'users', 'events', 'create', 'competitions', 'participants', 'students', 'profile'].includes(S.route) ? S.route : 'overview';
+  const known = ['overview', 'requests', 'unirequests', 'universities', 'users', 'events', 'create', 'competitions', 'participants', 'students', 'profile'];
+  const tab = known.includes(S.route) ? S.route : (S.route === 'home' || !S.route ? 'overview' : null);
+  if (tab === null) return notFound();
   try { _pendingCount = (await api('admin/requests')).length; } catch { _pendingCount = 0; }
 
   if (tab === 'overview') return adminOverview(kind);
@@ -1127,6 +1285,31 @@ async function adminOverview(kind) {
   const approved = students.filter(s => s.status === 'Approved').length;
   const upcoming = events.filter(e => e.status === 'Published' && new Date(e.start) > Date.now()).slice(0, 4);
 
+  // Real-data visuals: registrations by category + latest accounts.
+  const byCat = {};
+  events.forEach(e => { const c = e.category || 'Other'; byCat[c] = (byCat[c] || 0) + (e.registered || 0); });
+  const catEntries = Object.entries(byCat).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const maxCat = Math.max(1, ...catEntries.map(x => x[1]));
+  const chartHTML = catEntries.some(x => x[1] > 0)
+    ? `<div class="chart">${catEntries.map(([c, v], i) => `
+        <div class="cb" title="${esc(c)} — ${v} registrations">
+          <span class="cv">${v}</span>
+          <div class="cbar"><i style="height:${Math.max(6, Math.round((v / maxCat) * 100))}%;--d:${i * 70}ms"></i></div>
+          <span class="cl">${esc(c.length > 9 ? c.slice(0, 8) + '…' : c)}</span>
+        </div>`).join('')}</div>`
+    : `<p class="small muted mt">No registrations yet — sign-ups will appear here as students join.</p>`;
+  const recentStudents = [...students]
+    .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)).slice(0, 4);
+  const activityHTML = recentStudents.length
+    ? `<div class="act-list mt-s">${recentStudents.map(st => `
+        <div class="act-row">
+          <div class="avatar">${esc(initials(st.name))}</div>
+          <div><div class="tiny" style="font-weight:600;color:var(--navy)">${esc(st.name)}</div>
+            <div class="tiny muted">${esc(st.email)}</div></div>
+          <span class="pill ${String(st.status || 'neutral').toLowerCase()}">${esc(st.status || '—')}</span>
+        </div>`).join('')}</div>`
+    : `<p class="small muted mt-s">No accounts yet.</p>`;
+
   app.innerHTML = adminShell(kind, 'overview', `
     <div class="banner">
       <div>
@@ -1140,10 +1323,27 @@ async function adminOverview(kind) {
     </div>
 
     <div class="grid g4 mt">
-      <div class="stat"><div class="accent"></div><div class="n">${events.length}</div><div class="l">Total events</div></div>
-      <div class="stat"><div class="accent" style="background:var(--green)"></div><div class="n">${published}</div><div class="l">Published</div></div>
-      <div class="stat"><div class="accent" style="background:#F59E0B"></div><div class="n">${reg}</div><div class="l">Registrations</div></div>
-      <div class="stat"><div class="accent" style="background:#8B5CF6"></div><div class="n">${kind === 'super' ? students.length : approved}</div><div class="l">${kind === 'super' ? 'Students' : 'Approved students'}</div></div>
+      <div class="stat"><div class="accent"></div><div class="s-ic">${ic('calendar', 17)}</div><div class="n">${events.length}</div><div class="l">Total events</div></div>
+      <div class="stat"><div class="accent" style="background:var(--green)"></div><div class="s-ic" style="background:var(--green-bg);color:var(--green)">${ic('check-circle', 17)}</div><div class="n">${published}</div><div class="l">Published</div></div>
+      <div class="stat"><div class="accent" style="background:#F59E0B"></div><div class="s-ic" style="background:#FEF3C7;color:#B45309">${ic('ticket', 17)}</div><div class="n">${reg}</div><div class="l">Registrations</div></div>
+      <div class="stat"><div class="accent" style="background:#8B5CF6"></div><div class="s-ic" style="background:#EDE9FE;color:#7C3AED">${ic('users', 17)}</div><div class="n">${kind === 'super' ? students.length : approved}</div><div class="l">${kind === 'super' ? 'Students' : 'Approved students'}</div></div>
+    </div>
+
+    <div class="grid g2 mt">
+      <div class="card">
+        <div class="between">
+          <div><h3>Registrations by category</h3><div class="small muted mt-s">Where students are signing up</div></div>
+          <span class="ic-chip">${ic('chart', 17)}</span>
+        </div>
+        ${chartHTML}
+      </div>
+      <div class="card">
+        <div class="between">
+          <div><h3>Recent activity</h3><div class="small muted mt-s">Latest accounts ${kind === 'super' ? 'across EventFlow' : 'on ' + esc(S.university || 'your university')}</div></div>
+          <span class="ic-chip" style="background:#EDE9FE;color:#7C3AED">${ic('user-check', 17)}</span>
+        </div>
+        ${activityHTML}
+      </div>
     </div>
 
     ${(requests.length || uniReqs.length) ? `
@@ -1262,15 +1462,22 @@ window.showPass = id => {
   modal({
     title: 'Your entry pass',
     body: `
-      <div style="text-align:center">
+      <div class="pass">
+        <div class="pass-top">
+          <span class="pass-brand"><b>E</b> EventFlow</span>
+          <span class="pass-valid">${ic('check', 12)} Valid</span>
+        </div>
+        <div class="pass-cat">${esc(e.category || 'Event')}</div>
+        <div class="pass-title">${esc(e.title)}</div>
+        <div class="pass-rows">
+          <div><span>Date</span><b>${esc(fmtDate(e.start || e.date))}</b></div>
+          <div><span>Time</span><b>${esc(fmtTime(e.start || e.date))}</b></div>
+          <div><span>Venue</span><b>${esc(e.venue || 'TBA')}</b></div>
+          <div><span>Holder</span><b>${esc(((S._me || {}).name) || S.name || '')}</b></div>
+        </div>
         <div class="pass-qr">${qrSvg(e.id * 31 + uid * 7, code)}</div>
-        <div class="code mt-s" style="font-size:15px;letter-spacing:.1em">${esc(code)}</div>
-      </div>
-      <div class="kv mt" style="grid-template-columns:1fr 1fr">
-        <div><div class="k">Event</div><div class="v">${esc(e.title)}</div></div>
-        <div><div class="k">Holder</div><div class="v">${esc(((S._me || {}).name) || S.name || '')}</div></div>
-        <div><div class="k">Date</div><div class="v">${esc(fmtDate(e.start || e.date))}</div></div>
-        <div><div class="k">Venue</div><div class="v">${esc(e.venue || 'TBA')}</div></div>
+        <div class="pass-code">${esc(code)}</div>
+        <div class="pass-stub"><span>Admit one</span><span>${isFree(e) ? 'Free entry' : money(feeOf(e))}</span></div>
       </div>
       <p class="tiny muted mt" style="text-align:center">Show this pass at the gate — staff scan the code or read it aloud.</p>`,
     confirmText: 'Done',
@@ -1364,6 +1571,7 @@ window.evEdit = id => {
     title: 'Edit event',
     confirmText: 'Save changes',
     body: `
+      <div class="fsec mini"><span class="fsec-n">1</span><div><b>Details</b></div></div>
       <div class="field"><label>Title</label>
         <input class="input" id="ev-title" value="${esc(e.title)}"></div>
       <div class="form-row">
@@ -1372,6 +1580,7 @@ window.evEdit = id => {
         <div class="field"><label>Department</label>
           <input class="input" id="ev-dept" value="${esc(e.department || '')}"></div>
       </div>
+      <div class="fsec mini"><span class="fsec-n">2</span><div><b>Place & schedule</b></div></div>
       <div class="form-row">
         <div class="field"><label>Venue</label>
           <input class="input" id="ev-venue" value="${esc(e.venue || '')}"></div>
@@ -1390,6 +1599,7 @@ window.evEdit = id => {
         <div class="field"><label>Fee (Rs.)</label>
           <input class="input" id="ev-fee" type="number" min="0" value="${Number(e.fee) || 0}"></div>
       </div>
+      <div class="fsec mini"><span class="fsec-n">3</span><div><b>Capacity & fees</b></div></div>
       <div class="form-row">
         <div class="field"><label>Seat limit</label>
           <input class="input" id="ev-limit" type="number" min="1" value="${Number(e.limit) || 100}"></div>
@@ -1449,29 +1659,33 @@ async function adminCreate(kind) {
     <p class="muted">It goes live as soon as you publish it.</p>
     <div class="card mt" style="max-width:760px">
       <div id="err"></div>
+      <div class="fsec"><span class="fsec-n">1</span><div><b>Basic information</b><span class="tiny muted">What students will see first</span></div></div>
       <div class="field"><label>Title</label><input class="input" id="title" placeholder="TechFest 2027"></div>
+      <div class="field"><label>Description</label><textarea class="input" id="description" placeholder="What is this event about?"></textarea></div>
+      <div class="fsec"><span class="fsec-n">2</span><div><b>Event classification</b><span class="tiny muted">Category and owning department</span></div></div>
       <div class="form-row">
         <div class="field"><label>Category</label>
           <select class="input" id="category">${CATS.filter(c => c.name !== 'All').map(c => `<option>${c.name}</option>`).join('')}</select></div>
         <div class="field"><label>Department</label><input class="input" id="department" placeholder="Computing"></div>
       </div>
+      <div class="fsec"><span class="fsec-n">3</span><div><b>Department & focal person</b><span class="tiny muted">Who runs this event on campus</span></div></div>
+      <div class="field"><label>Focal person</label><input class="input" id="focalPerson" placeholder="Dr. Sana Ahmed"></div>
+      <div class="fsec"><span class="fsec-n">4</span><div><b>Venue & scheduling</b><span class="tiny muted">Where it happens and when</span></div></div>
       <div class="form-row">
         <div class="field"><label>Venue</label><input class="input" id="venue" placeholder="Main Auditorium"></div>
-        <div class="field"><label>Focal person</label><input class="input" id="focalPerson" placeholder="Dr. Sana Ahmed"></div>
+        <div class="field"><label>Registration deadline</label><input class="input" id="deadline" type="datetime-local"></div>
       </div>
-      <div class="field"><label>Description</label><textarea class="input" id="description" placeholder="What is this event about?"></textarea></div>
       <div class="form-row">
         <div class="field"><label>Starts</label><input class="input" id="start" type="datetime-local"></div>
         <div class="field"><label>Ends</label><input class="input" id="end" type="datetime-local"></div>
       </div>
+      <div class="fsec"><span class="fsec-n">5</span><div><b>Registration settings</b><span class="tiny muted">Seats and entry fee</span></div></div>
       <div class="form-row">
-        <div class="field"><label>Registration deadline</label><input class="input" id="deadline" type="datetime-local"></div>
         <div class="field"><label>Participant limit</label><input class="input" id="limit" type="number" value="100" min="1"></div>
-      </div>
-      <div class="form-row">
         <div class="field"><label>Fee (Rs., 0 = free)</label><input class="input" id="fee" type="number" value="0" min="0"></div>
-        <div class="field"><label>Volunteers needed</label><input class="input" id="volunteersNeeded" type="number" value="0" min="0"></div>
       </div>
+      <div class="fsec"><span class="fsec-n">6</span><div><b>Volunteers & extra details</b><span class="tiny muted">Hands needed on the day</span></div></div>
+      <div class="field"><label>Volunteers needed</label><input class="input" id="volunteersNeeded" type="number" value="0" min="0"></div>
       <div class="btn-row mt">
         <button class="btn btn-primary" id="save">Save event</button>
         <button class="btn btn-ghost" onclick="go('events')">Cancel</button>
@@ -1962,14 +2176,23 @@ function pwCard() {
     <div class="row" style="gap:10px">${ic('shield', 18)}<h3>Change password</h3></div>
     <div id="pwerr" class="mt-s"></div>
     <div class="field"><label>Current password</label>
-      <input class="input" id="pw-cur" type="password" autocomplete="current-password"></div>
+      <div class="pw-wrap">
+        <input class="input" id="pw-cur" type="password" autocomplete="current-password">
+        <button type="button" class="pw-eye" id="pw-cur-eye" onclick="pwToggle('pw-cur')" aria-label="Show password">${ic('eye', 17)}</button>
+      </div></div>
     <div class="form-row">
       <div class="field"><label>New password</label>
-        <input class="input" id="pw-new" type="password" placeholder="Minimum 8 characters" autocomplete="new-password"></div>
+        <div class="pw-wrap">
+          <input class="input" id="pw-new" type="password" placeholder="Minimum 8 characters" autocomplete="new-password">
+          <button type="button" class="pw-eye" id="pw-new-eye" onclick="pwToggle('pw-new')" aria-label="Show password">${ic('eye', 17)}</button>
+        </div></div>
       <div class="field"><label>Confirm new password</label>
-        <input class="input" id="pw-cfm" type="password" autocomplete="new-password"></div>
+        <div class="pw-wrap">
+          <input class="input" id="pw-cfm" type="password" autocomplete="new-password">
+          <button type="button" class="pw-eye" id="pw-cfm-eye" onclick="pwToggle('pw-cfm')" aria-label="Show password">${ic('eye', 17)}</button>
+        </div></div>
     </div>
-    <button class="btn btn-primary btn-block" onclick="changePw()">Update password</button>
+    <button class="btn btn-primary btn-block" id="pw-go" onclick="changePw()">Update password</button>
   </div>`;
 }
 window.changePw = async () => {
@@ -1979,12 +2202,16 @@ window.changePw = async () => {
   if (v('pw-new').length < 8) { err.innerHTML = '<div class="err">New password needs 8 or more characters.</div>'; return; }
   if (v('pw-new') !== v('pw-cfm')) { err.innerHTML = '<div class="err">New passwords do not match.</div>'; return; }
   err.innerHTML = '';
+  const btn = $('#pw-go');
+  if (btn) { btn.disabled = true; btn.classList.add('busy'); }
   try {
     await api('auth/change-password', { currentPassword: v('pw-cur'), newPassword: v('pw-new') });
     toast('Password updated. Use it next time you log in.');
     ['pw-cur', 'pw-new', 'pw-cfm'].forEach(id => { $('#' + id).value = ''; });
   } catch (e) {
     err.innerHTML = `<div class="err">${esc(e.message)}</div>`;
+  } finally {
+    if (btn) { btn.disabled = false; btn.classList.remove('busy'); }
   }
 };
 
