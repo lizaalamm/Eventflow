@@ -1,4 +1,5 @@
 ﻿using System.Net.Http.Json;
+using Microsoft.Maui.Controls.Shapes;
 
 namespace EventFlow.Mobile;
 
@@ -420,10 +421,10 @@ public class EventFormPage : ContentPage
         var t = (title.Text ?? "").Trim();
         if (t.Length == 0) throw new Exception("Give the event a title.");
         DateTime Join(DatePicker d, TimePicker tp) =>
-            DateTime.SpecifyKind(d.Date.Add(tp.Time), DateTimeKind.Unspecified);
+            DateTime.SpecifyKind((d.Date ?? DateTime.Today).Add(tp.Time ?? TimeSpan.Zero), DateTimeKind.Unspecified);
         var st = Join(startDate, startTime);
         var en = Join(endDate, endTime);
-        var dl = DateTime.SpecifyKind(deadlineDate.Date.Add(new TimeSpan(23, 59, 0)), DateTimeKind.Unspecified);
+        var dl = DateTime.SpecifyKind((deadlineDate.Date ?? DateTime.Today).Add(new TimeSpan(23, 59, 0)), DateTimeKind.Unspecified);
         if (en <= st) throw new Exception("The end time must be after the start time.");
         int Num(Entry field, int fallback) =>
             int.TryParse((field.Text ?? "").Trim(), out var v) && v >= 0 ? v : fallback;
