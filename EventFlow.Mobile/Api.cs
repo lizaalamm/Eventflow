@@ -16,6 +16,10 @@ public record AccessRequest(int Id, string Name, string Email, string RegNo, str
 public record StudentRow(int Id, string Name, string Email, string RegNo, string Status);
 public record UniRequest(int Id, string Name, string EmailDomain, string AdminEmail, string AdminName);
 public record UserRow(int Id, string Name, string Email, string Role, string Status, string RegNo, string University, DateTime CreatedAt);
+public record Person(int Id, string Name, string Email);
+public record AppRow(int Id, int UserId, int DepartmentId, string Status);
+public record Assign(int UserId, int DepartmentId, string Responsibility);
+public record Details(List<Person> People, List<int> Present, List<AppRow> Applications, List<Comp> Competitions, List<Assign> Assignments);
 
 public static partial class Api
 {
@@ -106,6 +110,57 @@ public static partial class Api
         (await Http.GetFromJsonAsync<Me>("me", Json))!.Registrations.Any(r => r.EventId == id && !r.Cancelled);
     public static async Task Register(int id) => await Check(await Http.PostAsync($"events/{id}/register", null));
     public static async Task Cancel(int id) => await Check(await Http.DeleteAsync($"events/{id}/register"));
+
+    public static async Task<string> RegisterUniversity(string university, string name, string email, string password, string emailDomain)
+    {
+        var res = await Check(await Http.PostAsJsonAsync("auth/register-university",
+            new { university, name, email, password, emailDomain }));
+        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+        return doc.RootElement.TryGetProperty("message", out var m) ? m.GetString() ?? "" : "Request submitted.";
+    }
+
+    // ---- password recovery / change ----
+    public static async Task ChangePassword(string current, string next) =>
+        await Check(await Http.PostAsJsonAsync("auth/change-password", new { currentPassword = current, newPassword = next }));
+
+    public static async Task<string> ResetPassword(int userId)
+    {
+        var res = await Check(await Http.PostAsJsonAsync($"super/users/{userId}/reset-password", new { }));
+        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+        return doc.RootElement.GetProperty("password").GetString() ?? "";
+    }
+
+    // ---- event create / edit / delete ----
+    public static async Task CreateEvent(string title, string category, string department, string focalPerson,
+        string description, string venue, DateTime start, DateTime end, DateTime deadline,
+        int limit, int volunteersNeeded, decimal fee) =>
+        await Check(await Http.PostAsJsonAsync("admin/events", new
+        { title, category, department, focalPerson, description, venue, start, end, deadline, limit, volunteersNeeded, fee }));
+
+    public static async Task EditEvent(int id, string title, string category, string department, string focalPerson,
+        string description, string venue, DateTime start, DateTime end, DateTime deadline,
+        int limit, int volunteersNeeded, decimal fee) =>
+        await Check(await Http.PutAsJsonAsync($"admin/events/{id}", new
+        { title, category, department, focalPerson, description, venue, start, end, deadline, limit, volunteersNeeded, fee }));
+
+    public static async Task DeleteEvent(int id) => await Check(await Http.DeleteAsync($"admin/events/{id}"));
+
+    // ---- participants: people, check-ins, volunteer decisions, competitions ----
+    public static async Task<Details> EventDetails(int id) =>
+        (await Http.GetFromJsonAsync<Details>($"admin/events/{id}/details", Json))!;
+
+    public static async Task MarkPresent(int eventId, int userId) =>
+        await Check(await Http.PostAsync($"admin/events/{eventId}/attendance/{userId}", null));
+
+    public static async Task VolunteerDecide(int eventId, int applicationId, bool approve) =>
+        await Check(await Http.PostAsync($"admin/events/{eventId}/applications/{applicationId}/{(approve ? "approve" : "reject")}", null));
+
+    public static async Task AddCompetition(int eventId, string title, int minMembers, int maxMembers,
+        decimal feePerPerson, DateTime date, int durationMinutes) =>
+        await Check(await Http.PostAsJsonAsync($"admin/events/{eventId}/competitions", new
+        { title, minMembers, maxMembers, feePerPerson, date, durationMinutes }));
+
+    public static async Task DeleteCompetition(int id) => await Check(await Http.DeleteAsync($"admin/competitions/{id}"));
 
     static async Task<HttpResponseMessage> Check(HttpResponseMessage res)
     {

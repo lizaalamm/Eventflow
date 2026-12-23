@@ -688,7 +688,7 @@ select.input{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xml
   mask-image:linear-gradient(180deg,rgba(0,0,0,.9),transparent 75%);
   -webkit-mask-image:linear-gradient(180deg,rgba(0,0,0,.9),transparent 75%);
 }
-.auth .hero > *{position:relative;z-index:1}
+.auth .hero > *:not(.hero-waves):not(.spark){position:relative;z-index:1}
 .hero-num{transition:background .2s,transform .2s}
 .hero-list li:hover .hero-num{background:rgba(238,242,255,.3);transform:scale(1.08)}
 .step{height:6px;transition:background .3s ease}
@@ -948,7 +948,7 @@ body::after{
 @keyframes gradFlow{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
 
 /* ============================================================ AUTH ENTRY */
-.auth .hero > *{position:relative;z-index:1}
+.auth .hero > *:not(.hero-waves):not(.spark){position:relative;z-index:1}
 .auth .hero::before{
   content:"";position:absolute;width:540px;height:540px;border-radius:50%;
   left:-150px;bottom:-200px;filter:blur(8px);pointer-events:none;
@@ -964,7 +964,7 @@ body::after{
 }
 @keyframes heroA{to{transform:translate(90px,-70px) scale(1.14)}}
 @keyframes heroB{to{transform:translate(-46px,26px)}}
-.hero-waves{
+.auth .hero .hero-waves{
   position:absolute;left:-6%;bottom:0;width:112%;height:150px;
   pointer-events:none;opacity:.45;z-index:0;
 }
@@ -1331,4 +1331,63 @@ input.input:-webkit-autofill{
 .ic-chip{
   width:34px;height:34px;border-radius:11px;flex:0 0 auto;display:grid;place-items:center;
   background:var(--lavender);color:var(--blue);
+}
+
+/* ==================================================== AUTH — GLITTER PASS */
+/* The waves SVG must stay out of flow; children are layered above it.      */
+.auth .hero{padding:52px 56px}
+@media(max-width:940px){.auth .hero{padding:40px 28px}}
+.auth .pane{padding:52px 44px}
+@media(max-width:600px){.auth .pane{padding:32px 20px}}
+
+/* headline: slow travelling sheen */
+.auth .hero h1{
+  background:linear-gradient(100deg,#FFFFFF 22%,#CFE0FF 42%,#FFFFFF 58%,#AFC0FF 82%);
+  background-size:240% 100%;-webkit-background-clip:text;background-clip:text;
+  color:transparent;-webkit-text-fill-color:transparent;
+  animation:sheenTravel 8s linear infinite;
+}
+@keyframes sheenTravel{0%{background-position:130% 0}100%{background-position:-130% 0}}
+
+/* twinkling sparkles in the navy panel */
+.spark{
+  position:absolute;width:9px;height:9px;border-radius:2px;background:#fff;
+  transform:rotate(45deg);opacity:0;pointer-events:none;z-index:0;
+  box-shadow:0 0 14px 3px rgba(165,180,252,.95);
+  animation:twinkle 3.6s ease-in-out infinite;
+}
+.auth .hero .s1{top:15%;left:11%}
+.auth .hero .s2{top:28%;right:14%;width:7px;height:7px;animation-delay:1.3s}
+.auth .hero .s3{bottom:24%;left:24%;width:6px;height:6px;animation-delay:2.4s}
+.auth .hero .s4{top:60%;right:28%;width:8px;height:8px;animation-delay:.8s}
+.auth .hero .s5{top:44%;left:6%;width:6px;height:6px;animation-delay:3s}
+@keyframes twinkle{
+  0%,100%{opacity:0;transform:rotate(45deg) scale(.4)}
+  50%{opacity:.95;transform:rotate(45deg) scale(1.15)}
+}
+
+/* login button: periodic light sweep (not just on hover) */
+.auth-card .btn-primary{position:relative;overflow:hidden}
+.auth-card .btn-primary:not(.busy)::after{
+  content:"";position:absolute;top:0;left:-75%;width:48%;height:100%;
+  background:linear-gradient(105deg,transparent,rgba(255,255,255,.55),transparent);
+  transform:skewX(-18deg);pointer-events:none;
+  animation:btnShine 4.6s ease-in-out infinite;
+}
+@keyframes btnShine{0%,58%{left:-75%}92%,100%{left:145%}}
+
+/* brand marks breathe their gradient */
+.auth .brand-mark{
+  background-size:200% 200%;animation:gradFlow 9s ease-in-out infinite;
+  box-shadow:0 10px 26px -14px rgba(69,104,220,.95),0 0 0 4px rgba(238,242,255,.65);
+}
+
+/* demo panel gets a soft lavender shimmer edge on open */
+details.demo[open]{box-shadow:0 14px 34px -24px rgba(69,104,220,.55)}
+details.demo summary{transition:color .2s var(--ease)}
+details.demo summary:hover{color:var(--navy)}
+
+@media(prefers-reduced-motion:reduce){
+  .auth .hero h1,.spark,.auth-card .btn-primary::after,.auth .brand-mark{animation:none !important}
+  .auth .hero h1{background-position:50% 0}
 }
