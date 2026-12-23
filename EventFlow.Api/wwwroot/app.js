@@ -256,7 +256,7 @@ async function renderRegisterUni() {
       { err.innerHTML = '<div class="err">Fill every field — password needs at least 8 characters.</div>'; return; }
     btn.disabled = true; btn.textContent = 'Submitting…';
     try {
-      const r = await api('auth/register-university', { name, adminName, email, emailDomain: domain, password });
+      const r = await api('auth/register-university', { university: name, name: adminName, email, emailDomain: domain, password });
       modal({
         title: 'Request submitted',
         body: `<p>${esc(r.message)}</p>`,
