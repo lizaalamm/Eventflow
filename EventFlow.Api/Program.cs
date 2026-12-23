@@ -249,7 +249,7 @@ app.MapPost("/api/auth/signup", async (Db db, StudentSignup x) =>
 // until the super admin approves it (see /api/super/requests).
 app.MapPost("/api/auth/register-university", async (Db db, UniversitySignup x) =>
 {
-    var uni = x.University.Trim();
+    var uni = (x.University ?? "").Trim();
     if (uni == "" || await db.Organizations.AnyAsync(o => o.Name.ToLower() == uni.ToLower())) return Bad("University name is empty or already registered");
     var domain = (x.EmailDomain ?? "").Trim().ToLower().TrimStart('@');
     var email = (x.Email ?? "").Trim().ToLower();
