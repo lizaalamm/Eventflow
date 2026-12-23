@@ -1627,6 +1627,17 @@ async function adminUniRequests() {
 
 /* ---- Users (super) ---- */
 window.setUserRole = r => { S.userRole = r; render(); };
+window.resetPw = id => confirmModal({
+  title: 'Reset password?',
+  body: 'They get a brand-new one-time password and the old one stops working immediately.',
+  confirmText: 'Reset',
+  danger: true,
+  onConfirm: async () => {
+    const r = await api(`super/users/${id}/reset-password`, { method: 'POST' });
+    if (!r) return;
+    setTimeout(() => credsModal('Password reset — copy it now, shown once', r.email, r.password), 0);
+  }
+});
 async function adminUsers() {
   app.innerHTML = adminShell('super', 'users', `<div class="card">${skeletonCards(4)}</div>`);
   const users = await api('super/users');
@@ -1647,7 +1658,7 @@ async function adminUsers() {
     ${list.length ? `
     <div class="card tight" style="padding:6px 8px;overflow-x:auto">
       <table class="table">
-        <thead><tr><th>User</th><th>Role</th><th>University</th><th>Status</th><th>Joined</th></tr></thead>
+        <thead><tr><th>User</th><th>Role</th><th>University</th><th>Status</th><th>Joined</th><th></th></tr></thead>
         <tbody>${list.map(u => `
           <tr>
             <td><div class="row" style="gap:10px">
@@ -1658,6 +1669,7 @@ async function adminUsers() {
             <td>${esc(u.university || '—')}</td>
             <td><span class="pill ${esc(u.status).toLowerCase()}">${esc(u.status)}</span></td>
             <td class="small muted">${esc(fmtDate(u.createdAt))}</td>
+            <td><button class="btn btn-soft btn-sm" onclick="resetPw(${u.id})">Reset password</button></td>
           </tr>`).join('')}</tbody>
       </table>
     </div>` : emptyState(ic('search', 30), 'No users match', 'Try another search term or role filter.')}`);
