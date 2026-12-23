@@ -234,25 +234,25 @@ window.addEventListener('hashchange', () => {
 async function render() {
   try {
     // 1. Pending student (no token) — dedicated screen
-    if (S.pendingEmail && !S.token) return renderPending();
+    if (S.pendingEmail && !S.token) return await renderPending();
 
     // 2. Not logged in
     if (!S.token) {
       if (S.route === 'signup') return renderSignup();
-      if (S.route === 'register-uni') return renderRegisterUni();
+      if (S.route === 'register-uni') return await renderRegisterUni();
       if (['', 'home', 'login'].includes(S.route)) return renderLogin();
       return notFound();
     }
 
     // 3. Logged in
-    if (S.role === 'SuperAdmin') return renderAdmin('super');
-    if (S.role === 'Admin' || S.role === 'Focal') return renderAdmin('admin');
+    if (S.role === 'SuperAdmin') return await renderAdmin('super');
+    if (S.role === 'Admin' || S.role === 'Focal') return await renderAdmin('admin');
     if (S.route.startsWith('event-')) {
       const eventId = Number(S.route.slice(6));
-      if (Number.isFinite(eventId) && eventId > 0) return openEvent(eventId);
+      if (Number.isFinite(eventId) && eventId > 0) return await openEvent(eventId);
       return notFound();
     }
-    return renderStudent();
+    return await renderStudent();
   } catch (e) {
     // Nothing fails silently any more — the user always sees what broke.
     console.error('Render failed:', e);

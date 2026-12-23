@@ -752,7 +752,12 @@ ev.MapGet("/details", async (Db db, int eventId) =>
         People = await db.Users.Where(u => ids.Contains(u.Id)).Select(u => new { u.Id, u.Name, u.Email }).ToListAsync(),
         Competitions = await db.Competitions.Where(c => c.EventId == eventId).ToListAsync(),
         Budget = await db.EventBudgets.Where(x => x.EventId == eventId).ToListAsync(),
-        Present = await db.Attendance.Where(a => a.EventId == eventId).Select(a => a.UserId).ToListAsync()
+        Present = await db.Attendance.Where(a => a.EventId == eventId).Select(a => a.UserId).ToListAsync(),
+        Applications = await db.VolunteerApplications.Where(a => a.EventId == eventId).ToListAsync(),
+        Assignments = await (from x in db.VolunteerAssignments
+                             join a in db.VolunteerApplications on x.ApplicationId equals a.Id
+                             where a.EventId == eventId
+                             select new { a.UserId, x.DepartmentId, x.Responsibility }).ToListAsync()
     };
 });
 app.Run();
