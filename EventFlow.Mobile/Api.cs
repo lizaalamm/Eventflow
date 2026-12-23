@@ -23,10 +23,12 @@ public record Details(List<Person> People, List<int> Present, List<AppRow> Appli
 
 public static partial class Api
 {
-    // The Android emulator reaches your PC through 10.0.2.2
+    // Android (phone or emulator) reaches the PC through its Wi-Fi address;
+    // the API binds http://0.0.0.0:5080 so both work. If your PC's IP changes,
+    // update this address (ipconfig / Get-NetIPAddress) and rebuild.
     static readonly HttpClient Http = new()
     {
-        BaseAddress = new Uri(DeviceInfo.Platform == DevicePlatform.Android ? "http://10.0.2.2:5080/api/" : "http://localhost:5080/api/")
+        BaseAddress = new Uri(DeviceInfo.Platform == DevicePlatform.Android ? "http://172.24.146.137:5080/api/" : "http://localhost:5080/api/")
     };
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
