@@ -44,8 +44,14 @@ async function api(path, body, method) {
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = null; }
   if (!res.ok) {
-    if (res.status === 401) { clearSession(); render(); }
-    throw new Error((data && data.error) || 'Request failed (' + res.status + ')');
+    // Only tear down a *live* session on 401 — never mid-login (re-rendering
+    // here would detach the form and swallow the error message).
+    const hadSession = !!S.token;
+    if (res.status === 401 && hadSession) { clearSession(); render(); }
+    const fallback = res.status === 401
+      ? (hadSession ? 'Your session ended. Log in again.' : 'Wrong email or password.')
+      : 'Request failed (' + res.status + ')';
+    throw new Error((data && data.error) || fallback);
   }
   return data;
 }
