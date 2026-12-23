@@ -329,6 +329,14 @@ app.MapPost("/api/auth/change-password", async (Db db, ClaimsPrincipal p, Change
     return Results.Ok(new { status = "ok" });
 }).RequireAuthorization();
 
+// The pending screen polls this so the student sees approval without logging out.
+app.MapPost("/api/auth/status", async (Db db, StatusCheck x) =>
+{
+    var u = await db.Users.FirstOrDefaultAsync(u => u.Email == x.Email.Trim().ToLower());
+    if (u is null) return Results.NotFound();
+    var uni = u.OrgId is int oid ? await db.Organizations.Where(o => o.Id == oid).Select(o => o.Name).FirstOrDefaultAsync() : null;
+    return Results.Ok(new { status = u.Status, university = uni, u.CreatedAt, reason = u.RejectReason });
+});
 // Super admin: organizations, their admins, event approval
 var sup = app.MapGroup("/api/super").RequireAuthorization(p => p.RequireRole("SuperAdmin"));
 sup.MapPost("/organizations", async (Db db, Named x) =>
